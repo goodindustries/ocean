@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "ocean"
 version = "0.2.28"
 description = "OCEAN CLI multi-agent product orchestrator"
-readme = "README.md"
+readme = "readme.md"
 requires-python = ">=3.11"
 authors = [{ name = "OCEAN Team" }]
 dependencies = [

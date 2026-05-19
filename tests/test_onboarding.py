@@ -44,44 +44,19 @@ def test_crew_runs_without_project_json(monkeypatch, tmp_path: Path):
 
 
 def test_chat_emits_setup_jsonl(monkeypatch, tmp_path: Path):
-    from rich.prompt import Prompt
-
     _patch_cli_paths(monkeypatch, tmp_path)
     (tmp_path / "docs").mkdir(parents=True)
     (tmp_path / "logs").mkdir(parents=True)
 
-    answers = iter(
-        [
-            "Test Project",
-            "web",
-            "A test",
-            "ship",
-            "none",
-        ]
-    )
-
-    def fake_prompt(text, default=None, choices=None):
-        t = str(text)
-        if "Project name" in t:
-            return next(answers)
-        if "Project type" in t:
-            return next(answers)
-        if "description" in t.lower():
-            return next(answers)
-        if "Goals" in t:
-            return next(answers)
-        if "Constraints" in t:
-            return next(answers)
-        return default if default is not None else ""
-
-    monkeypatch.setattr(Prompt, "ask", fake_prompt)
     monkeypatch.setenv("OCEAN_DISABLE_CODEX", "1")
     monkeypatch.setenv("OCEAN_SIMPLE_FEED", "1")
     monkeypatch.setenv("OCEAN_SKIP_BACKEND_PROMPT", "1")
     monkeypatch.setenv("OCEAN_SKIP_REPO_PROMPT", "1")
+    monkeypatch.setenv("OCEAN_ALLOW_QUESTIONS", "0")
+    monkeypatch.setenv("OCEAN_TEST", "1")
     monkeypatch.delenv("OCEAN_EVENTS_FILE", raising=False)
 
-    r = runner.invoke(app, ["chat"])
+    r = runner.invoke(app, ["chat", "--no-loop"])
     assert r.exit_code == 0
     jsonl_files = sorted((tmp_path / "logs").glob("events-*.jsonl"))
     assert jsonl_files, "expected events JSONL"

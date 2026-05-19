@@ -1,0 +1,27 @@
+{
+  "round": "2026-05-18",
+  "status": "archived",
+  "proposals": {
+    "Moroni": {
+      "path": "current/Moroni.json",
+      "updated_at": "2026-05-19T20:42:07+00:00"
+    },
+    "Q": {
+      "path": "current/Q.json",
+      "updated_at": "2026-05-19T20:42:07+00:00"
+    },
+    "Edna": {
+      "path": "current/Edna.json",
+      "updated_at": "2026-05-19T20:42:07+00:00"
+    },
+    "Mario": {
+      "path": "current/Mario.json",
+      "updated_at": "2026-05-19T20:42:07+00:00"
+    },
+    "Tony": {
+      "path": "current/Tony.json",
+      "updated_at": "2026-05-19T20:42:07+00:00"
+    }
+  },
+  "archived_as": "20260519T204207Z"
+}

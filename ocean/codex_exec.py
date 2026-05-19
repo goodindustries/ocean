@@ -228,11 +228,11 @@ def compose_codegen_full_prompt(
     return "\n\n".join(prompt_parts)
 
 
-def normalize_codegen_mapping(obj: dict) -> Optional[Dict[str, str]]:
+def normalize_codegen_mapping(obj: dict, *, provider: str = "Codegen") -> Optional[Dict[str, str]]:
     """Interpret common JSON shapes from model output into path->content."""
     if all(isinstance(k, str) and isinstance(v, str) for k, v in obj.items()):
         try:
-            _feed(f"🌊 Ocean: Codex exec OK (files={len(obj)})")
+            _feed(f"🌊 Ocean: {provider} OK (files={len(obj)})")
         except Exception:
             pass
         return obj  # type: ignore[return-value]
@@ -241,7 +241,7 @@ def normalize_codegen_mapping(obj: dict) -> Optional[Dict[str, str]]:
         out = {str(k): str(v) for k, v in files.items()}
         if out:
             try:
-                _feed(f"🌊 Ocean: Codex exec OK (files={len(out)})")
+                _feed(f"🌊 Ocean: {provider} OK (files={len(out)})")
             except Exception:
                 pass
             return out
@@ -254,7 +254,7 @@ def normalize_codegen_mapping(obj: dict) -> Optional[Dict[str, str]]:
                     out2[str(k)] = str(v)
         if out2:
             try:
-                _feed(f"🌊 Ocean: Codex exec OK (files={len(out2)})")
+                _feed(f"🌊 Ocean: {provider} OK (files={len(out2)})")
             except Exception:
                 pass
             return out2
@@ -304,7 +304,7 @@ def _openai_api_codegen(full_prompt: str, timeout: int) -> Optional[Dict[str, st
                 pass
             _last_error_detail = "OpenAI API returned no JSON mapping"
             return None
-        return normalize_codegen_mapping(obj)
+        return normalize_codegen_mapping(obj, provider="OpenAI API")
     except Exception as e:
         try:
             _feed(f"🌊 Ocean: OpenAI API codegen error: {e}")
@@ -383,7 +383,7 @@ def _gemini_api_codegen(full_prompt: str, timeout: int) -> Optional[Dict[str, st
                 pass
             _last_error_detail = "Gemini API returned no JSON mapping"
             return None
-        return normalize_codegen_mapping(obj)
+        return normalize_codegen_mapping(obj, provider="Gemini API")
     except Exception as e:
         try:
             _feed(f"🌊 Ocean: Gemini API codegen error: {e}")
@@ -802,7 +802,7 @@ def generate_files(
                         except Exception:
                             obj2 = _extract_json(out2)
                         if isinstance(obj2, dict):
-                            mapped = normalize_codegen_mapping(obj2)
+                            mapped = normalize_codegen_mapping(obj2, provider="Codex exec")
                             if mapped:
                                 return mapped
                         # fallthrough to detailed logs
@@ -844,7 +844,7 @@ def generate_files(
         _last_error_detail = "No JSON mapping returned"
         return None
 
-    return normalize_codegen_mapping(obj)
+    return normalize_codegen_mapping(obj, provider="Codex exec")
 
 
 def generate_files_with_fallback(

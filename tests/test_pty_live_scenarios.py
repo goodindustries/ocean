@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from ocean import pty_harness
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = REPO_ROOT / "tests" / "fixtures" / "pty_chat_repl_crew.yaml"
+SAMPLE_REPO_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "sample_repo"
 
 
 def _live_pty_wanted() -> bool:
@@ -40,3 +42,119 @@ def test_live_yaml_chat_repl_crew_skill_discovery() -> None:
     plain = pty_harness.strip_ansi(r.output)
     assert "Skill discovery" in plain, pty_harness.tail_plain(r.output)
     assert not r.timed_out, pty_harness.tail_plain(r.output)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="PTY harness targets POSIX")
+def test_chat_repl_improve_existing_repo(tmp_path: Path) -> None:
+    """Chat-driven PTY: user tells Ocean what to improve in an existing Python repo.
+
+    Simulates the real workflow — user opens chat-repl inside their project, sets a
+    product vision via ``prd:``, then asks Ocean to plan it.  The full round-trip
+    (PRD → plan → exit) must complete without timing out or hitting an LLM.
+    """
+    # Materialize an isolated copy so the test never mutates the fixture.
+    repo = tmp_path / "calc-project"
+    shutil.copytree(SAMPLE_REPO_FIXTURE, repo)
+
+    py = sys.executable
+    r = pty_harness.run_under_pty_scripted(
+        [py, "-m", "ocean", "chat-repl"],
+        steps=[
+            # Wait for the REPL prompt, then pitch the improvement goal.
+            (r"ocean>", "prd: add type hints, docstrings, and a unit test for every function in calc.py"),
+            # PRD is saved locally; now ask Ocean to analyse the repo and plan.
+            (r"PRD updated", "plan"),
+            # Plan is generated locally (no LLM when OCEAN_ALLOW_QUESTIONS=0 + OCEAN_TEST=1).
+            (r"Plan ready", "exit"),
+        ],
+        cwd=repo,
+        env={
+            **os.environ,
+            "OCEAN_TEST": "1",
+            "OCEAN_ALLOW_QUESTIONS": "0",
+            "OCEAN_DISABLE_WORKSPACE": "1",
+            "TERM": "dumb",
+            "COLUMNS": "120",
+            "LINES": "40",
+        },
+        total_timeout_s=90.0,
+    )
+    plain = pty_harness.strip_ansi(r.output)
+    assert "PRD updated" in plain, pty_harness.tail_plain(r.output)
+    assert "Plan ready" in plain, pty_harness.tail_plain(r.output)
+    assert not r.timed_out, pty_harness.tail_plain(r.output)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="PTY harness targets POSIX")
+def test_ocean_loop_one_round(tmp_path: Path) -> None:
+    """ocean loop --max-rounds 1 runs one autonomous round and exits cleanly.
+
+    No LLM required: OCEAN_TEST=1 skips codegen dispatch but still runs
+    run_round() (proposals, peer analysis, synthesis, board write) and
+    writes .ocean/chat.jsonl.
+    """
+    repo = tmp_path / "calc-project"
+    shutil.copytree(SAMPLE_REPO_FIXTURE, repo)
+    (repo / "docs").mkdir(exist_ok=True)
+    (repo / "docs" / "prd.md").write_text("Add type hints and unit tests to calc.py\n")
+
+    py = sys.executable
+    r = pty_harness.run_under_pty(
+        [py, "-m", "ocean", "loop", "--max-rounds", "1"],
+        cwd=repo,
+        env={
+            **os.environ,
+            "OCEAN_TEST": "1",
+            "OCEAN_DISABLE_WORKSPACE": "1",
+            "TERM": "dumb",
+            "COLUMNS": "120",
+            "LINES": "40",
+        },
+        timeout_s=60.0,
+    )
+    plain = pty_harness.strip_ansi(r.output)
+    assert "round 1" in plain.lower() or "#1 [" in plain, pty_harness.tail_plain(r.output)
+    assert not r.timed_out, pty_harness.tail_plain(r.output)
+    # Proposal board written
+    assert (repo / "docs" / "proposals" / "board.json").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="PTY harness targets POSIX")
+def test_chat_repl_round_flow(tmp_path: Path) -> None:
+    """Chat-driven PTY: user sets PRD, plans, then runs a proposal round.
+
+    Exercises the full loop: PRD → plan → round → ranked queue visible in feed.
+    All 5 personas submit proposals, Ocean ranks by user-value/effort, and the
+    summary appears in the chat without hitting any LLM.
+    """
+    repo = tmp_path / "calc-project"
+    shutil.copytree(SAMPLE_REPO_FIXTURE, repo)
+
+    py = sys.executable
+    r = pty_harness.run_under_pty_scripted(
+        [py, "-m", "ocean", "chat-repl"],
+        steps=[
+            (r"ocean>", "prd: add type hints and unit tests to calc.py"),
+            (r"PRD updated", "plan"),
+            (r"Plan ready", "round"),
+            # Ranked queue header "#1 [<Persona>]" must appear before exit
+            (r"#1 \[", "exit"),
+        ],
+        cwd=repo,
+        env={
+            **os.environ,
+            "OCEAN_TEST": "1",
+            "OCEAN_ALLOW_QUESTIONS": "0",
+            "OCEAN_DISABLE_WORKSPACE": "1",
+            "TERM": "dumb",
+            "COLUMNS": "120",
+            "LINES": "40",
+        },
+        total_timeout_s=90.0,
+    )
+    plain = pty_harness.strip_ansi(r.output)
+    assert "#1 [" in plain, pty_harness.tail_plain(r.output)
+    assert "Round" in plain, pty_harness.tail_plain(r.output)
+    assert not r.timed_out, pty_harness.tail_plain(r.output)
+    # Proposal board persisted into the isolated repo copy
+    assert (repo / "docs" / "proposals" / "board.json").exists()

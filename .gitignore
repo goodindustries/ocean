@@ -84,6 +84,9 @@ workspace/
 projects/bench-*/
 bin/ocean-tui
 ocean_*/.config/
+ocean_Pickering/
+ocean_calc-project/
+ocean_test_*/
 ocean.egg-info/
 .pytest_cache/
 .ocean/

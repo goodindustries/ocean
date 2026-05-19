@@ -1,3 +1,3 @@
 {
-  "codegen_backend": "cursor_handoff"
+  "codegen_backend": "codex"
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import getpass
+import io
 import json
 import os
 import re
@@ -66,10 +67,23 @@ if os.getenv("OCEAN_FEED_ONLY", "1") not in ("0", "false", "False"):
 
     def _cprint_to_feed(*args, **kwargs):  # noqa: ANN001
         try:
-            msg = " ".join(str(a) for a in args)
+            if all(isinstance(a, str) for a in args):
+                msg = kwargs.get("sep", " ").join(str(a) for a in args)
+            else:
+                buf = io.StringIO()
+                render_console = Console(
+                    file=buf,
+                    force_terminal=False,
+                    color_system=None,
+                    width=int(os.getenv("COLUMNS", "120") or "120"),
+                )
+                render_console.print(*args, **{k: v for k, v in kwargs.items() if k != "end"})
+                msg = buf.getvalue()
         except Exception:
             msg = " ".join(map(str, args))
-        feed(_RICH_TAG.sub("", msg))
+        for line in str(msg).splitlines() or [""]:
+            if line.strip():
+                feed(_RICH_TAG.sub("", line))
     try:
         console.print = _cprint_to_feed  # type: ignore[attr-defined]
     except Exception:
@@ -114,6 +128,12 @@ def _load_env_file(path: Path) -> None:
             os.environ.setdefault(k.strip(), v.strip())
     except Exception:
         pass
+
+
+def _load_local_env_files(root: Path | None = None) -> None:
+    base = root or ROOT
+    _load_env_file(base / ".env")
+    _load_env_file(base / ".env.local")
 
 
 def _create_venv(path: Path) -> None:
@@ -785,11 +805,11 @@ def _prompt_gemini_api_key_if_needed() -> None:
     if not raw:
         emit_setup("info", id="gemini_api_key", saved=False, empty=True)
         return
-    merge_dotenv_assignments(ROOT / ".env", {"GEMINI_API_KEY": raw})
+    merge_dotenv_assignments(ROOT / ".env.local", {"GEMINI_API_KEY": raw})
     os.environ["GEMINI_API_KEY"] = raw
     masked = (raw[:6] + "…") if len(raw) > 6 else "(set)"
     emit_setup("phase_end", id="gemini_api_key", saved=True, prefix_masked=masked)
-    feed(f"🌊 Ocean: GEMINI_API_KEY saved to .env (len={len(raw)}, prefix={masked})")
+    feed(f"🌊 Ocean: GEMINI_API_KEY saved to .env.local (len={len(raw)}, prefix={masked})")
 
 
 def _run_setup_credentials(backend: str) -> None:
@@ -802,10 +822,10 @@ def _run_setup_credentials(backend: str) -> None:
             emit_setup("info", id="credentials", codex_auth_attempted=not _external_startup_disabled())
         elif backend == "openai_api":
             _prompt_openai_api_key_if_needed()
-            _load_env_file(ROOT / ".env")
+            _load_local_env_files(ROOT)
         elif backend == "gemini_api":
             _prompt_gemini_api_key_if_needed()
-            _load_env_file(ROOT / ".env")
+            _load_local_env_files(ROOT)
         elif backend == "cursor_handoff":
             feed(
                 "🌊 Ocean: cursor_handoff — no Ocean-side LLM key required; "
@@ -913,8 +933,13 @@ def _prepare_workspace_from_cwd() -> None:
     - Created under the Ocean home repo root (sibling to 'ocean', 'docs', etc.)
     - Skips typical transient directories (.git, venv, node_modules, __pycache__, logs)
     - Switches CWD and rebinds ROOT/DOCS/… to the workspace
+
+  Default is **in-place** (work in the user's cwd). Set ``OCEAN_USE_WORKSPACE=1`` to copy
+  into the Ocean home tree, or ``OCEAN_DISABLE_WORKSPACE=1`` to force in-place (legacy alias).
     """
     if os.getenv("OCEAN_DISABLE_WORKSPACE") in ("1", "true", "True"):
+        return
+    if os.getenv("OCEAN_USE_WORKSPACE") not in ("1", "true", "True"):
         return
     home = _home_repo_root()
     here = Path.cwd()
@@ -1351,23 +1376,38 @@ def main(
         # Non-fatal; proceed in-place if workspace prep fails
         pass
 
-    if ctx.invoked_subcommand is None:
-        from .core.loop import run as _run_loop
-        _run_loop(cwd=ROOT)
-
-
-@app.command(help="Run onboarding: codegen → credentials → crew → clarify → planning → staging")
+@app.command(help="Interactive NLP chat → autonomous improvement loop (default product path)")
 def chat(
     prd: Optional[str] = typer.Option(None, "--prd", help="Path to PRD file or '-' to read from stdin"),
     stage: bool = typer.Option(True, "--stage/--no-stage", help="Auto-deploy to local staging after build"),
     prod: bool = typer.Option(False, "--prod", help="Prepare for production and pause before go-live"),
-    quick: bool = typer.Option(False, "--quick/--full", help="Start a lightweight conversation first; default is the full crew/planning flow"),
+    full: bool = typer.Option(
+        False,
+        "--full",
+        help="Legacy wizard: crew intros → Moroni clarify → plan → execute (not the default)",
+    ),
+    no_loop: bool = typer.Option(
+        False,
+        "--no-loop",
+        help="Do not start the autonomous improvement loop",
+    ),
+    repl: bool = typer.Option(
+        False,
+        "--repl",
+        "--interactive",
+        help="Interactive REPL (legacy path: onboarding chat before loop)",
+    ),
+    quick: bool = typer.Option(
+        False,
+        "--quick",
+        help="(Deprecated) ignored unless --full; default path is loop-first",
+    ),
 ):
-    """Main interactive conversation flow"""
+    """Loop-first session: minimal setup → autonomous improvement (use --repl for REPL)."""
     ensure_repo_structure()
     # Load environment from local .env if present (e.g., BRAVE_API_KEY)
     _hydrate_tokens()
-    _load_env_file(ROOT / ".env")
+    _load_local_env_files(ROOT)
     try:
         key = os.getenv("OPENAI_API_KEY")
         if key and os.getenv("OCEAN_APIKEY_ANNOUNCED") != "1":
@@ -1388,6 +1428,12 @@ def chat(
         events_file.touch(exist_ok=True)
     except Exception:
         pass
+
+    if not full:
+        from .core.default_session import run_default_session
+
+        run_default_session(cwd=ROOT, prd=prd, no_loop=no_loop, repl=repl, log=log)
+        return
 
     if not quick:
         _prompt_project_directory_if_needed(log)
@@ -1510,36 +1556,7 @@ def chat(
     # Warm up Codex session early so codegen runs without delays (Codex backend only)
     if _codex_startup_needed:
         _warmup_codex()
-    # Quick e2e probe when using Codex CLI backend
-    if _codex_startup_needed and not _external_startup_disabled():
-        try:
-            ok, detail, category = _codex_e2e_test(timeout=8)
-        except Exception:
-            ok, detail, category = False, "unknown error", None
-        if not ok:
-            hint = ""
-            if category == "quota_billing":
-                hint = " Possible quota or billing limit — check your Codex/OpenAI account."
-            elif category == "rate_limit":
-                hint = " Rate limited — retry later."
-            elif category == "auth_permission":
-                hint = " Auth or permission issue — try `codex auth login`."
-            loose = (
-                os.getenv("OCEAN_LOOSE_CODEX") in ("1", "true", "True")
-                or os.getenv("OCEAN_STRICT_CODEX") in ("0", "false", "False")
-            )
-            if loose:
-                feed(
-                    f"🌊 Ocean: ⚠️ Codex exec probe failed ({category or 'unknown'}) — {detail}.{hint} "
-                    "Continuing (OCEAN_LOOSE_CODEX=1)."
-                )
-            else:
-                feed(
-                    f"🌊 Ocean: ❌ Codex exec unavailable — {detail}.{hint} "
-                    "Fix auth/quota or switch backend (docs/ocean_prefs.json). "
-                    "Set OCEAN_LOOSE_CODEX=1 to continue anyway. Aborting."
-                )
-                raise typer.Exit(code=2)
+    _codex_e2e_probe_for_chat(fatal=True)
     # In feed mode we require Codex for codegen phases; errors are surfaced during plan/execute
     if not _external_startup_disabled():
         MCP.status()
@@ -1965,7 +1982,7 @@ def _do_plan(log: Path) -> None:
 def clarify():
     """Project clarification with Moroni"""
     log = session_log_path()
-    _load_env_file(ROOT / ".env")
+    _load_local_env_files(ROOT)
     _do_clarify(log)
 
 
@@ -2408,6 +2425,7 @@ def chat_repl():
       - prd: <text>        Replace docs/prd.md with text
       - crew               Show each agent’s voicing & skills (from docs/personas.yaml)
       - plan               Generate plan/backlog (no deploy)
+      - round              Run one proposal round: personas compete, Ocean ranks by value/cost
       - build              Full chat flow without staging
       - stage              Deploy to local staging (Compose or fallback)
       - deploy             Same as stage
@@ -2431,7 +2449,7 @@ def chat_repl():
             break
         if line == "help":
             console.print(
-                "Commands: prd: <text> | crew | plan | build | stage | deploy | status | exit"
+                "Commands: prd: <text> | crew | plan | round | build | stage | deploy | status | exit"
             )
             continue
         if line in {"crew", "voices", "skills"}:
@@ -2451,6 +2469,12 @@ def chat_repl():
                 os.environ["OCEAN_REFRESH_PRD"] = "0"
             _do_clarify(log)
             console.print("✅ Plan ready.")
+            continue
+        if line == "round":
+            from .core.round import run_round, round_summary
+            result = run_round(ROOT)
+            sys.stdout.write("\n" + round_summary(result) + "\n\n")
+            sys.stdout.flush()
             continue
         if line == "build":
             prd_path = DOCS / "prd.md"
@@ -2505,7 +2529,7 @@ def chat_repl():
 def codex_chat():
     """Ocean-wrapped Codex chat with an Ocean banner and init/auth handled up front."""
     ensure_repo_structure()
-    _load_env_file(ROOT / ".env")
+    _load_local_env_files(ROOT)
     _ensure_codex_auth()
     # Guard: require TTY unless --no-ui/stream mode is enabled
     if (not sys.stdin.isatty() or not sys.stdout.isatty()) and os.getenv("OCEAN_NO_UI") not in ("1", "true", "True"):
@@ -2529,7 +2553,7 @@ def autostart():
     - Generates a backlog and executes it, emitting structured events.
     """
     ensure_repo_structure()
-    _load_env_file(ROOT / ".env")
+    _load_local_env_files(ROOT)
     apply_backend_env_from_prefs(Path.cwd())
     # Create structured events file for the session
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -2554,109 +2578,368 @@ def autostart():
     raise typer.Exit(code=0)
 
 
-@app.command(help="Continuous build-test loop (never exits; emits events for the REPL)")
+@app.command(help="Autonomous product loop — run_round → build top proposal → verify → repeat")
 def loop(
-    interval: int = typer.Option(30, "--interval", help="Seconds to wait between cycles (default 30)"),
+    interval: Optional[int] = typer.Option(None, "--interval", help="Seconds between rounds (default: hourly; env/prefs may override)"),
+    max_rounds: Optional[int] = typer.Option(None, "--max-rounds", help="Exit after N rounds (default: run forever)"),
 ):
-    """Continuously generates a plan and executes it, emitting events each cycle.
+    """Autonomous kitchen: each round proposes, ranks, builds the top item, verifies, then repeats.
 
-    - Re-reads docs/prd.md each cycle to adapt to changes
-    - Emits runtime URLs when available, then Tony runs tests
-    - Never exits; stop with Ctrl-C
+    - Reads docs/prd.md + FEEDBACK.md + inbox each round
+    - Emits each round's proposals to .ocean/chat.jsonl (visible in the UI)
+    - Stop with Ctrl-C or --max-rounds N for testing
     """
     ensure_repo_structure()
-    _load_env_file(ROOT / ".env")
-    apply_backend_env_from_prefs(Path.cwd())
-    _bk_loop = get_codegen_backend()
-    # Hydrate API keys and ensure Codex auth so codegen works in loop mode (Codex backend only)
-    _hydrate_tokens()
-    if _bk_loop == "openai_api":
-        if not os.getenv("OPENAI_API_KEY"):
-            feed("🌊 Ocean: ❌ Backend openai_api requires OPENAI_API_KEY.")
-            raise typer.Exit(code=1)
-    elif _bk_loop == "gemini_api":
-        if not (os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()):
-            feed("🌊 Ocean: ❌ Backend gemini_api requires GEMINI_API_KEY or GOOGLE_API_KEY.")
-            raise typer.Exit(code=1)
-    elif _bk_loop == "codex":
-        _ensure_codex_auth()
-        _warmup_codex()
-        # Verify Codex exec works before entering long iteration
-        try:
-            ok, detail, cat = _codex_e2e_test(timeout=8)
-        except Exception:
-            ok, detail, cat = False, "unknown error", None
-        if not ok:
-            cat_s = f" [{cat}]" if cat else ""
-            feed(f"🌊 Ocean: ❌ Codex exec unavailable{cat_s} — {detail}. Waiting for auth/key… (retrying). Try 'codex login'.")
-            # Retry loop: wait in short intervals until available
-            import time as _t
-            for _ in range(6):  # ~48s total
-                _t.sleep(4)
-                try:
-                    ok, detail, cat = _codex_e2e_test(timeout=6)
-                except Exception:
-                    ok, detail, cat = False, "unknown error", None
-                if ok:
-                    feed("🌊 Ocean: Codex exec OK. Proceeding with iteration.")
-                    break
-            if not ok:
-                feed("🌊 Ocean: ❌ Codex still not ready. Exiting loop to save time.")
-                raise typer.Exit(code=2)
-    else:
-        feed(f"🌊 Ocean: Loop mode with backend={_bk_loop} (skipping Codex warmup/exec probe).")
-    # Set up a single events file for the session
-    if not os.getenv("OCEAN_EVENTS_FILE"):
-        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        events_file = LOGS / f"events-{timestamp}.jsonl"
-        os.environ["OCEAN_EVENTS_FILE"] = str(events_file)
+    _load_local_env_files(ROOT)
+    from .core.autonomy import set_interval_seconds
+    from .core.default_session import run_autonomous_loop
 
+    env_max = (os.getenv("OCEAN_LOOP_MAX_ROUNDS") or "").strip()
+    if max_rounds is None and env_max.isdigit():
+        max_rounds = int(env_max)
+    if max_rounds is None and os.getenv("OCEAN_TEST") == "1":
+        max_rounds = 1
+
+    if interval is not None:
+        set_interval_seconds(interval, ROOT)
+    run_autonomous_loop(ROOT, feed_fn=feed, max_rounds=max_rounds, interval=interval)
+    feed("🌊 Ocean: loop done.")
+    raise typer.Exit(code=0)
+
+
+def _proposal_to_instruction(p: "Any") -> str:
+    """Format a Proposal into a rich codex instruction string."""
+    return (
+        f"# Task: {p.title}\n\n"
+        f"**Requested by:** {p.persona}\n"
+        f"**Effort:** {p.effort}\n"
+        f"**Scope:** {p.scope}\n\n"
+        f"## Rationale\n{p.rationale}\n\n"
+        f"## User Value\n{p.user_value}\n\n"
+        f"## Acceptance Criteria\n{p.acceptance}\n\n"
+        f"## Risks\n{p.risks}\n"
+    )
+
+
+def _run_tests(cwd: Path) -> str:
+    """Run pytest -q --tb=no; return 'N passed' / 'N failed' / 'no tests'."""
     try:
-        # removing unused time import
-        cycle = 0
-        while True:
-            cycle += 1
-            # Load or synthesize spec per cycle
-            _codex_debug_probe(verbose=os.getenv("OCEAN_VERBOSE", "0") not in ("0", "false", "False"))
-            spec_dict = _load_project_spec()
-            if not spec_dict:
-                prd = _load_prd()
-                if not prd:
-                    prd = _autoprd_from_repo()
-                    (DOCS / "prd.md").write_text(prd, encoding="utf-8")
-                spec_dict = _parse_prd(prd)
-                _save_project_spec(spec_dict)
-            spec = ProjectSpec.from_dict(spec_dict)
+        env = os.environ.copy()
+        workspace = cwd / "workspace"
+        if workspace.is_dir():
+            existing = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = str(workspace) + (os.pathsep + existing if existing else "")
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "--tb=no", "--no-header"],
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        out = (result.stdout + result.stderr).strip()
+        for line in reversed(out.splitlines()):
+            line = line.strip()
+            if "passed" in line or "failed" in line or "error" in line:
+                return line
+        if result.returncode == 5:
+            return "no tests"
+        return "no tests" if not out else out.splitlines()[-1]
+    except Exception as exc:
+        return f"error: {exc}"
 
-            # Generate and execute backlog
-            backlog = generate_backlog(spec)
-            execute_backlog(backlog, DOCS, spec)
 
-            # After execution, validate requirements if present
-            try:
-                from . import requirements as _req
-                reqs, source = _req.load_requirements(DOCS)
-            except Exception:
-                reqs, source = None, ""
-            if reqs is None:
-                # Prompt to create requirements for iterative convergence
-                _emit_event("note", agent="Tony", title="No requirements file found (docs/requirements.json or .yml). Create one to drive iteration.")
-                # Sleep then continue next cycle
-                _sleep(interval)
+def _save_verification(cwd: Path, round_id: str, status: str) -> None:
+    path = cwd / ".ocean" / "last_verification.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"round_id": round_id, "status": status, "ts": datetime.now().isoformat()}) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _write_build_result(build_result: dict, cwd: Path) -> None:
+    workspace = cwd / "workspace"
+    workspace.mkdir(exist_ok=True)
+    _remove_conflicting_generated_tests(workspace, build_result.keys())
+    for rel_path, content in build_result.items():
+        out = workspace / rel_path
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(content, encoding="utf-8")
+        feed(f"🌊 Ocean: ✅ workspace/{rel_path}")
+
+
+def _remove_conflicting_generated_tests(workspace: Path, rel_paths: "Any") -> None:
+    """Avoid stale generated test modules after a later build moves tests/.
+
+    Pytest imports ``workspace/test_foo.py`` and ``workspace/tests/test_foo.py`` as
+    the same module name in flat layouts. Since ``workspace/`` is Ocean-generated,
+    remove old duplicates when a new build writes the same test basename elsewhere.
+    """
+    incoming = [Path(str(p)) for p in rel_paths]
+    test_names = {p.name for p in incoming if p.name.startswith("test_") and p.suffix == ".py"}
+    if not test_names:
+        return
+    incoming_norm = {str(p).replace("\\", "/") for p in incoming}
+    for name in test_names:
+        for existing in workspace.rglob(name):
+            if not existing.is_file():
                 continue
-            ok, results = _req.validate(reqs)
-            report_path = _req.write_report(DOCS, results, source)
-            _emit_event("note", agent="Tony", title=f"Requirements report: {report_path}")
+            rel = str(existing.relative_to(workspace)).replace("\\", "/")
+            if rel in incoming_norm:
+                continue
+            try:
+                existing.unlink()
+                feed(f"🌊 Ocean: removed stale generated test workspace/{rel}")
+            except OSError:
+                pass
 
-            if ok:
-                # All requirements satisfied — wait for user input (/continue) or spec/req change
-                _emit_event("note", agent="Tony", title="All requirements satisfied. Waiting for /continue or requirements change…")
-                _wait_for_continue_or_change([DOCS / "requirements.json", DOCS / "requirements.yml", DOCS / "prd.md"])  # blocks
-            else:
-                # Not satisfied — continue iterating after a short pause
-                _sleep(interval)
+
+def _emit_round_to_chat(cwd: Path, result: "Any", test_status: str = "") -> None:
+    """Append round proposals to .ocean/chat.jsonl so the terminal TUI shows them."""
+    try:
+        from .product_chat import append_chat
+        team_messages = [
+            {
+                "actor_id": p.persona.lower(),
+                "actor_name": p.persona,
+                "role": "Proposal",
+                "phase": "round",
+                "body": f"[{p.effort}] {p.title}\n{p.why_now}",
+                "artifacts": [],
+            }
+            for p in result.ranked_queue
+        ]
+        append_chat(cwd, {
+            "ts": datetime.now().isoformat(timespec="seconds"),
+            "message": f"🌊 Round {result.round_id}",
+            "response": result.synthesis_notes + (f"\nBuild: {test_status}" if test_status else ""),
+            "screenshots": [],
+            "test_notes": test_status,
+            "file_updates": [],
+            "team_messages": team_messages,
+            "job_plan": None,
+            "advisor": None,
+        })
+    except Exception:
+        pass
+
+
+def _check_llm_ready() -> bool:
+    """Return True and log the active backend if a working LLM is found."""
+    from .backends import get_codegen_backend
+    backend = get_codegen_backend()
+    if backend == "openai_api":
+        if os.getenv("OPENAI_API_KEY", "").strip():
+            feed(f"🌊 Ocean: LLM ✅ openai_api")
+            return True
+        feed("🌊 Ocean: LLM ✗  openai_api selected but OPENAI_API_KEY not set")
+        return False
+    if backend == "gemini_api":
+        if os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip():
+            feed(f"🌊 Ocean: LLM ✅ gemini_api")
+            return True
+        feed("🌊 Ocean: LLM ✗  gemini_api selected but no key set")
+        return False
+    if backend == "claude":
+        try:
+            from . import claude_exec as _ce
+            if _ce.available():
+                feed(f"🌊 Ocean: LLM ✅ claude CLI ({_ce._claude_bin()})")
+                return True
+        except Exception:
+            pass
+        feed("🌊 Ocean: LLM ✗  claude CLI not on PATH (install claude Code or set another backend)")
+        return False
+    if backend == "codex":
+        from .codex_exec import available as codex_available
+        if codex_available():
+            feed(f"🌊 Ocean: LLM ✅ codex CLI")
+            return True
+        feed("🌊 Ocean: LLM ✗  codex CLI not on PATH")
+        return False
+    feed(f"🌊 Ocean: LLM —  backend={backend} (cursor handoff or dry-plan mode)")
+    return False
+
+
+def _token_limit_for_loop(cwd: Path) -> int:
+    from .backends import load_prefs
+    _DEFAULT = 200_000
+    raw = os.getenv("OCEAN_TOKEN_BUDGET_PER_HOUR", "").strip()
+    if not raw:
+        p = load_prefs(cwd).get("token_budget_per_hour")
+        raw = str(p).strip() if p else ""
+    try:
+        v = int(raw)
+        return v if v > 0 else _DEFAULT
+    except ValueError:
+        return _DEFAULT
+
+
+@app.command(help="Boot Ocean: FastAPI backend + terminal TUI in one command")
+def serve(
+    port: int = typer.Option(8000, "--port", "-p", help="Backend port (default 8000)"),
+    loop: bool = typer.Option(True, "--loop/--no-loop", help="Run the autonomous loop in the background (default: on)"),
+    max_rounds: Optional[int] = typer.Option(None, "--max-rounds", help="Stop loop after N rounds (implies --loop)"),
+    project_root: Optional[Path] = typer.Option(None, "--project-root", "-r", help="Project root (default: cwd)"),
+):
+    """Start the full Ocean stack: FastAPI backend + pi-tui Discord terminal.
+
+    Finds the ui-tui/ directory relative to this file, builds it if needed,
+    then starts everything and hands the terminal to the TUI.
+
+    Stop with Ctrl-C.
+    """
+    import threading
+    import time as _t
+    import urllib.request
+    import urllib.error
+
+    os.environ.setdefault("OCEAN_DISABLE_WORKSPACE", "1")
+    cwd = Path(project_root or Path.cwd()).resolve()
+
+    # Locate ui-tui/ relative to this file (ocean/cli.py → …/ui-tui/)
+    _pkg_dir = Path(__file__).resolve().parent        # ocean/
+    _repo_root = _pkg_dir.parent                      # ocean repo root
+    _tui_dir = _repo_root / "ui-tui"
+
+    if not _tui_dir.exists():
+        feed("🌊 Ocean: ❌ ui-tui/ not found — expected at " + str(_tui_dir))
+        raise typer.Exit(code=1)
+
+    # Build the TUI if dist/main.js is missing
+    _dist_js = _tui_dir / "dist" / "main.js"
+    if not _dist_js.exists():
+        feed("🌊 Ocean: building TUI…")
+        build = subprocess.run(
+            ["npm", "run", "build"],
+            cwd=str(_tui_dir),
+            capture_output=True,
+            text=True,
+        )
+        if build.returncode != 0:
+            feed("🌊 Ocean: ❌ TUI build failed:\n" + build.stderr[:400])
+            raise typer.Exit(code=1)
+        feed("🌊 Ocean: TUI built ✅")
+
+    # Start the FastAPI backend in a daemon thread
+    actual_port = port
+    for _try_port in range(port, port + 10):
+        import socket as _sock
+        with _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM) as s:
+            if s.connect_ex(("127.0.0.1", _try_port)) != 0:
+                actual_port = _try_port
+                break
+    else:
+        feed(f"🌊 Ocean: ❌ Ports {port}–{port + 9} all busy")
+        raise typer.Exit(code=1)
+
+    def _run_backend() -> None:
+        import sys as _sys
+        import uvicorn
+        # backend/ is a sibling of ocean/ in the repo root — add repo root to path
+        if str(_repo_root) not in _sys.path:
+            _sys.path.insert(0, str(_repo_root))
+        from backend.app import app as fastapi_app  # type: ignore[import]  # noqa: PLC0415
+        import backend.app as _ba  # noqa: PLC0415
+        _ba.ROOT = cwd
+        config = uvicorn.Config(
+            fastapi_app,
+            host="127.0.0.1",
+            port=actual_port,
+            log_level="error",
+            access_log=False,
+        )
+        server = uvicorn.Server(config)
+        server.run()
+
+    backend_thread = threading.Thread(target=_run_backend, daemon=True, name="ocean-backend")
+    backend_thread.start()
+
+    # Wait for /healthz
+    _health_url = f"http://127.0.0.1:{actual_port}/healthz"
+    feed(f"🌊 Ocean: backend starting on :{actual_port}…")
+    for _ in range(40):
+        _t.sleep(0.25)
+        try:
+            urllib.request.urlopen(_health_url, timeout=1)
+            break
+        except (urllib.error.URLError, OSError):
+            pass
+    else:
+        feed("🌊 Ocean: ❌ Backend didn't start in 10s")
+        raise typer.Exit(code=1)
+    feed(f"🌊 Ocean: backend healthy ✅ → http://127.0.0.1:{actual_port}")
+
+    # LLM pre-flight: confirm which backend will run codegen
+    _llm_ready = _check_llm_ready()
+    if not _llm_ready and (loop or max_rounds is not None):
+        feed("🌊 Ocean: ⚠  No LLM configured — loop will propose but not generate code")
+        feed("🌊 Ocean:    Set ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY, or install the claude/codex CLI")
+
+    # Optionally start the autonomous loop in a background thread
+    if loop or max_rounds is not None:
+        from .core.round import run_round
+
+        def _run_loop() -> None:
+            import time as _lt
+            rounds_done = 0
+            while True:
+                if max_rounds is not None and rounds_done >= max_rounds:
+                    break
+                rounds_done += 1
+                try:
+                    result = run_round(cwd)
+                    top = result.ranked_queue[0] if result.ranked_queue else None
+
+                    test_status = ""
+                    if top and _llm_ready:
+                        instruction = _proposal_to_instruction(top)
+                        build_result = codex_exec.generate_files_with_fallback(
+                            instruction, context_file=cwd / "docs" / "project.json"
+                        )
+                        if build_result:
+                            _write_build_result(build_result, cwd)
+                        test_status = _run_tests(cwd)
+                        _save_verification(cwd, result.round_id, test_status)
+
+                    _emit_round_to_chat(cwd, result, test_status)
+                except Exception:
+                    pass
+                _lt.sleep(30)
+
+        loop_thread = threading.Thread(target=_run_loop, daemon=True, name="ocean-loop")
+        loop_thread.start()
+        status = "with codegen" if _llm_ready else "proposals only (no LLM)"
+        feed(f"🌊 Ocean: autonomous loop started ({status})")
+
+    # Hand the terminal to the TUI (prefer Lipgloss Go build when present)
+    _tui_env = {
+        **os.environ,
+        "OCEAN_API": f"http://127.0.0.1:{actual_port}",
+        "OCEAN_PROJECT_ROOT": str(cwd),
+        "OCEAN_DISABLE_WORKSPACE": "1",
+    }
+    _go_tui = _repo_root / "bin" / "ocean-tui"
+    _tui_cmd: list[str]
+    _tui_cwd: str
+    if _go_tui.exists() and os.access(_go_tui, os.X_OK):
+        feed("🌊 Ocean: launching Lipgloss TUI (bin/ocean-tui)")
+        _tui_cmd = [str(_go_tui)]
+        _tui_cwd = str(cwd)
+    else:
+        _tui_cmd = ["node", str(_dist_js)]
+        _tui_cwd = str(_tui_dir)
+    try:
+        tui_proc = subprocess.run(
+            _tui_cmd,
+            cwd=_tui_cwd,
+            env=_tui_env,
+        )
     except KeyboardInterrupt:
         pass
+
+    feed("🌊 Ocean: bye")
     raise typer.Exit(code=0)
 
 
@@ -2691,7 +2974,7 @@ def cycle_once(
     ),
 ):
     ensure_repo_structure()
-    _load_env_file(ROOT / ".env")
+    _load_local_env_files(ROOT)
     apply_backend_env_from_prefs(ROOT)
     if not os.getenv("OCEAN_EVENTS_FILE"):
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -2799,7 +3082,7 @@ def _codex_debug_probe(verbose: bool = False) -> None:
 @app.command(help="Run Repo-Scout: per-agent codex exec reports and Moroni synthesis")
 def scout():
     ensure_repo_structure()
-    _load_env_file(ROOT / ".env")
+    _load_local_env_files(ROOT)
     # Build context bundle for Codex
     spec_dict = _load_project_spec()
     spec = ProjectSpec.from_dict(spec_dict) if spec_dict else ProjectSpec(name=Path.cwd().name, kind="web")
@@ -2875,7 +3158,7 @@ def scout():
 
 
 def entrypoint():
-    # Bare ``ocean`` (no subcommand): same interactive feed as ``ocean chat``.
+    # Bare ``ocean`` (no subcommand): start the autonomous hourly loop.
     if len(sys.argv) == 1:
         from . import launcher
 
@@ -2890,7 +3173,8 @@ def doctor(
     if explain:
         console.print(
             "[dim]Ocean Doctor is preflight diagnostics (Codex, tokens, sandbox). "
-            "It is not a crew agent. Crew: Moroni, Q, Edna, Mario, Tony — each has its own role in planning and codegen.[/dim]"
+            "It is not a crew agent. Product loop cast: Captain, Scrooge, Edna, Q, Mario. "
+            "Legacy full-planner crew: Moroni, Q, Edna, Mario, Tony.[/dim]"
         )
     _run_doctor_quick(full=True)
 
@@ -3017,6 +3301,47 @@ def classify_codex_exec_failure(combined_text: str) -> Optional[str]:
         if any(n in t for n in needles):
             return label
     return "unknown_exec_failure"
+
+
+def _codex_e2e_probe_for_chat(*, fatal: Optional[bool] = None) -> None:
+    """Codex exec smoke test during chat startup.
+
+    Non-fatal by default (warn and continue). Set ``OCEAN_STRICT_CODEX=1`` or pass
+    ``fatal=True`` (legacy ``--full`` flow) to abort on failure.
+    """
+    if get_codegen_backend() != "codex" or _external_startup_disabled():
+        return
+    if fatal is None:
+        fatal = os.getenv("OCEAN_STRICT_CODEX", "0") in ("1", "true", "True")
+    try:
+        ok, detail, category = _codex_e2e_test(timeout=8)
+    except Exception:
+        ok, detail, category = False, "unknown error", None
+    if ok:
+        return
+    hint = ""
+    if category == "quota_billing":
+        hint = " Possible quota or billing limit — check your Codex/OpenAI account."
+    elif category == "rate_limit":
+        hint = " Rate limited — retry later."
+    elif category == "auth_permission":
+        hint = " Auth or permission issue — try `codex auth login`."
+    loose = (
+        os.getenv("OCEAN_LOOSE_CODEX") in ("1", "true", "True")
+        or os.getenv("OCEAN_STRICT_CODEX") in ("0", "false", "False")
+    )
+    if loose or not fatal:
+        feed(
+            f"🌊 Ocean: ⚠️ Codex exec probe failed ({category or 'unknown'}) — {detail}.{hint} "
+            "Continuing (set OCEAN_STRICT_CODEX=1 to abort)."
+        )
+        return
+    feed(
+        f"🌊 Ocean: ❌ Codex exec unavailable — {detail}.{hint} "
+        "Fix auth/quota or switch backend (docs/ocean_prefs.json). "
+        "Set OCEAN_LOOSE_CODEX=1 to continue anyway. Aborting."
+    )
+    raise typer.Exit(code=2)
 
 
 def _codex_e2e_test(timeout: int = 8) -> tuple[bool, str, Optional[str]]:

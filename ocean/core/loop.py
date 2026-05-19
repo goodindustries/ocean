@@ -1,3 +1,5 @@
+# DEPRECATED — this loop drives the coin economy (ocean/core/economy.py) which is
+# replaced by ocean/core/round.py. Use run_round() for new code.
 """Autonomous loop: ocean lives here.
 
 Each iteration is a session:

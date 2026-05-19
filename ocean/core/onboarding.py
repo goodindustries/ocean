@@ -9,6 +9,15 @@ from typing import Any, Literal
 
 from .project_spec import default_vision_and_identity, load_project_dict, save_project_dict
 
+
+def _emit_setup(kind: str, **data: object) -> None:
+    try:
+        from ..events_emit import emit_setup
+
+        emit_setup(kind, **data)
+    except Exception:
+        pass
+
 _KINDS: frozenset[str] = frozenset({"web", "api", "cli", "mobile", "desktop"})
 
 
@@ -67,6 +76,7 @@ class OnboardingFlow:
         if self.phase == "name":
             self.draft["name"] = raw
             self.phase = "kind"
+            _emit_setup("answer", id="project_name", name=raw)
             out.append(("Moroni", f"Got it — **{raw}**. What type of project is this?"))
             out.append(("Moroni", "Reply with one of: web, api, cli, mobile, desktop"))
             return out
@@ -79,6 +89,7 @@ class OnboardingFlow:
                 return out
             self.draft["kind"] = k
             self.phase = "description"
+            _emit_setup("answer", id="project_kind", project_kind=k)
             out.append(("Moroni", "One-line description — what is this for?"))
             return out
 
@@ -137,6 +148,7 @@ class OnboardingFlow:
         }
         path = save_project_dict(spec, self.cwd)
         self.phase = "complete"
+        _emit_setup("phase_end", id="project_clarify", project_name=name)
         out = list(prefix)
         out.append(("Ocean", f"Saved project spec to {path.relative_to(self.cwd)} ✅"))
         out.append(("Ocean", f"Summary — {name} ({kind}) — goals: {', '.join(goals) or '(none)'}"))

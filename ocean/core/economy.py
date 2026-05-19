@@ -1,3 +1,6 @@
+# DEPRECATED — the coin economy creates compounding dominance and is replaced by
+# ocean/core/round.py (equal proposal bandwidth, priority as the scarce resource).
+# Kept for bench_runner.py compatibility; do not add new callers.
 """Coin economy: 100 coins/hour minted and spread evenly across personas.
 
 Session model:

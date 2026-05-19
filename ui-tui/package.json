@@ -1,0 +1,21 @@
+{
+  "name": "ocean-tui",
+  "version": "0.1.0",
+  "description": "Ocean crew chat TUI — Lipgloss-inspired layout (pi-tui + chalk)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/main.ts",
+    "build": "tsc --project tsconfig.json",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@earendil-works/pi-tui": "0.74.0",
+    "chalk": "^5.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0"
+  }
+}

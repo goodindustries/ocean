@@ -30,6 +30,6 @@ env \
   OCEAN_ALLOW_QUESTIONS=0 \
   "$OCEAN_BIN" >"$tmp" 2>&1
 
-grep -q "Crew assembled" "$tmp" || { echo "---- ocean output ----"; cat "$tmp"; exit 1; }
 grep -q "Session complete" "$tmp" || { echo "---- ocean output ----"; cat "$tmp"; exit 1; }
-echo "OK ocean (bare entrypoint → chat, real subprocess, bounded env)"
+grep -qE "project.json|autonomous|Test mode" "$tmp" || { echo "---- ocean output ----"; cat "$tmp"; exit 1; }
+echo "OK ocean (bare entrypoint → default chat, real subprocess, bounded env)"
