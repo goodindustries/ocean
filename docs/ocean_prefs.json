@@ -1,3 +1,4 @@
 {
-  "codegen_backend": "claude"
+  "codegen_backend": "gemini_api",
+  "gemini_tpm": 100000
 }

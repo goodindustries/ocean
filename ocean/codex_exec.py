@@ -236,8 +236,11 @@ def normalize_codegen_mapping(obj: dict, *, provider: str = "Codegen") -> Option
         except Exception:
             pass
         return obj  # type: ignore[return-value]
-    files = obj.get("files") if isinstance(obj.get("files"), dict) else None  # type: ignore[assignment]
-    if isinstance(files, dict):
+    raw_files = obj.get("files")
+    files = raw_files if isinstance(raw_files, dict) else None
+    if isinstance(raw_files, list):
+        files = _normalize_file_list(raw_files) or {}
+    if isinstance(files, dict) and files:
         out = {str(k): str(v) for k, v in files.items()}
         if out:
             try:
@@ -376,9 +379,11 @@ def _gemini_api_codegen(full_prompt: str, timeout: int) -> Optional[Dict[str, st
             obj = json.loads(text)
         except Exception:
             obj = _extract_json(text)
+        if isinstance(obj, list):
+            obj = _normalize_file_list(obj)
         if not isinstance(obj, dict):
             try:
-                _feed("🌊 Ocean: Gemini API returned no JSON mapping.")
+                _feed(f"🌊 Ocean: Gemini API returned no JSON mapping (type={type(obj).__name__}, preview={repr(text[:120])})")
             except Exception:
                 pass
             _last_error_detail = "Gemini API returned no JSON mapping"
@@ -391,6 +396,19 @@ def _gemini_api_codegen(full_prompt: str, timeout: int) -> Optional[Dict[str, st
             pass
         _last_error_detail = f"Gemini API codegen error: {e}"
         return None
+
+
+def _normalize_file_list(items: list) -> Optional[dict]:
+    """Convert [{path: ..., content: ...}, ...] to {path: content} mapping."""
+    out: Dict[str, str] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        path = item.get("path") or item.get("filename") or item.get("file") or item.get("name")
+        content = item.get("content") or item.get("code") or item.get("text") or ""
+        if path and isinstance(path, str) and isinstance(content, str):
+            out[path] = content
+    return out if out else None
 
 
 def _extract_json(stdout: str) -> Optional[dict]:
