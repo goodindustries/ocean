@@ -19,7 +19,7 @@ if sys.platform == "win32":
     not OCEAN_BIN.exists(),
     reason="no venv setuptools script (pip install -e . from repo root)",
 )
-def test_bare_ocean_executable_runs_hourly_loop_smoke():
+def test_bare_ocean_executable_runs_chat_smoke():
     env = os.environ.copy()
     env.update(
         {
@@ -45,8 +45,8 @@ def test_bare_ocean_executable_runs_hourly_loop_smoke():
     )
     blob = r.stdout + r.stderr
     assert r.returncode == 0, blob[-6000:]
-    assert "autonomous loop starting" in blob
-    assert "round 1" in blob.lower()
+    assert "Hello" in blob
+    assert "what are we building today" in blob
 
 
 @pytest.mark.skipif(

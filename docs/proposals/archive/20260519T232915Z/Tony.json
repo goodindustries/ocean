@@ -1,0 +1,11 @@
+{
+  "persona": "Tony",
+  "title": "Exploratory stress-test and edge-case hunt",
+  "rationale": "Files built without adversarial testing: __cursor_handoff__, hello_world.py, print_datetime.py, lipgloss.ts.",
+  "user_value": "Real failure modes surface before users find them.",
+  "effort": "S",
+  "scope": "tests/stress/ or manual repro scripts",
+  "acceptance": "At least 3 failure scenarios documented with repro steps; 1 fixed",
+  "risks": "May surface issues that require larger remediation",
+  "why_now": "Failure modes are cheapest to find immediately after build."
+}

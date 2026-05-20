@@ -1,7 +1,7 @@
 """Bare ``ocean`` launcher helpers.
 
-The default product entry is the autonomous hourly loop. The ``entrypoint``
-appends ``loop`` when argv is only the program name.
+The default product entry is the chat room. The ``entrypoint`` appends
+``chat`` when argv is only the program name.
 """
 
 from __future__ import annotations
@@ -23,4 +23,4 @@ def is_automation() -> bool:
 
 def resolve_bare_ocean_argv() -> list[str]:
     """Typer subcommand appended when the user runs bare ``ocean`` (no args)."""
-    return ["loop"]
+    return ["chat"]

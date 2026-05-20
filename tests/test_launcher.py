@@ -7,8 +7,8 @@ import pytest
 from ocean import launcher
 
 
-def test_resolve_bare_ocean_argv_returns_loop() -> None:
-    assert launcher.resolve_bare_ocean_argv() == ["loop"]
+def test_resolve_bare_ocean_argv_returns_chat() -> None:
+    assert launcher.resolve_bare_ocean_argv() == ["chat"]
 
 
 def test_is_automation(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Optional, Dict
 from .feed import feed as _feed
+from .processes import start_process_group, terminate_process_group
 import httpx
 import base64
 import datetime as _dt
@@ -649,7 +650,7 @@ def generate_files(
                     # Stream JSONL/events to feed while capturing the full output
                     try:
                         import subprocess as _sp, json as _json, time as _time
-                        proc = _sp.Popen(
+                        proc = start_process_group(
                             [*cmd, full_prompt],
                             stdout=_sp.PIPE,
                             stderr=_sp.PIPE,
@@ -669,10 +670,7 @@ def generate_files(
                                     break
                                 # timeout check
                                 if _time.time() - start > int(os.getenv("OCEAN_CODEX_TIMEOUT", str(timeout))):
-                                    try:
-                                        proc.kill()
-                                    except Exception:
-                                        pass
+                                    terminate_process_group(proc, terminate_timeout=1.0, kill_timeout=2.0)
                                     raise RuntimeError("codex exec stream timed out")
                                 continue
                             stdout_chunks.append(line)

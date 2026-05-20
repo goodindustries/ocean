@@ -1,11 +1,11 @@
 {
   "persona": "Q",
-  "title": "Write tests for workspace output",
-  "rationale": "Files built with no test coverage: hello_world.py, print_datetime.py.",
-  "user_value": "Users trust the software because failures surface before they hit production.",
+  "title": "Strengthen test coverage and contract assertions",
+  "rationale": "Existing tests cover happy paths; edge cases and contract violations are unguarded.",
+  "user_value": "Regressions catch before they reach users.",
   "effort": "S",
-  "scope": "tests/ or workspace/tests/",
-  "acceptance": "pytest -q exits 0; happy path and at least one edge case covered per module",
-  "risks": "Tests may couple to implementation details",
-  "why_now": "Every unverified build accumulates hidden risk."
+  "scope": "tests/",
+  "acceptance": "Coverage \u2265 80% on core modules; at least one negative test per endpoint",
+  "risks": "May uncover bugs that require separate remediation",
+  "why_now": "Test debt compounds with each new feature."
 }

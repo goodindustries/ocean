@@ -1,0 +1,11 @@
+{
+  "persona": "Tony",
+  "title": "Fix failing tests before next build",
+  "rationale": "Last verification failed. Build output is untrustworthy until green.",
+  "user_value": "CI is trustworthy; green means it works, not just that it compiled.",
+  "effort": "S",
+  "scope": "tests/, source modules with failures",
+  "acceptance": "pytest -q exits 0 on the current codebase; no skip or xfail hiding real bugs",
+  "risks": "Root cause may be in prod code, not tests",
+  "why_now": "Shipping on top of a broken test suite compounds failures."
+}

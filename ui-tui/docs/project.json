@@ -1,0 +1,14 @@
+{
+  "name": "ui-tui",
+  "kind": "web",
+  "description": "## Summary",
+  "goals": [
+    "static UI"
+  ],
+  "constraints": [
+    "minimal dependencies"
+  ],
+  "vision": "## Summary",
+  "ai_identity": "Your coding partner on **ui-tui** — Ocean runs the crew and timing; you steer goals and say when we're done.",
+  "createdAt": "2026-05-19T17:07:35.188550"
+}

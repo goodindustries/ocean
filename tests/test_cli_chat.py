@@ -7,7 +7,7 @@ from ocean.cli import app, entrypoint
 runner = CliRunner()
 
 
-def test_entrypoint_bare_adds_loop_subcommand(monkeypatch):
+def test_entrypoint_bare_adds_chat_subcommand(monkeypatch):
     import ocean.cli as cli_mod
 
     recorded: list[list[str]] = []
@@ -18,8 +18,8 @@ def test_entrypoint_bare_adds_loop_subcommand(monkeypatch):
     monkeypatch.setattr(cli_mod, "app", capture_app)
     monkeypatch.setattr(cli_mod.sys, "argv", ["ocean"])
     cli_mod.entrypoint()
-    assert cli_mod.sys.argv == ["ocean", "loop"]
-    assert recorded == [["ocean", "loop"]]
+    assert cli_mod.sys.argv == ["ocean", "chat"]
+    assert recorded == [["ocean", "chat"]]
 
 
 def test_entrypoint_with_args_untouched(monkeypatch):

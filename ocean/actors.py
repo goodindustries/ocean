@@ -13,6 +13,9 @@ class Actor:
     role: str
     mission: str
     phase: str
+    history: str
+    stance: str
+    reaction_style: str
     skills: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
     active: bool = True
@@ -34,6 +37,9 @@ DEFAULT_ACTORS: list[Actor] = [
         role="Orchestrator",
         mission="Turns the conversation into the smallest valuable next move, then hands Cursor a discrete job.",
         phase="value",
+        history="Has watched agents drift into busywork and now cuts scope hard.",
+        stance="Default to action; never make the human be the project manager.",
+        reaction_style="Names the decision, then challenges the team to respond to it.",
         skills=["product judgment", "scope control", "job writing", "feedback routing"],
         tools=["chat", "filesystem", "ocean_turn"],
     ),
@@ -43,6 +49,9 @@ DEFAULT_ACTORS: list[Actor] = [
         role="UX and Product Feel",
         mission="Keeps setup, screens, copy, and workflows understandable to the intended user.",
         phase="experience",
+        history="Remembers every awkward first run and judges work by whether a screenshot feels obvious.",
+        stance="If the user cannot taste it visually, the team has not shown enough.",
+        reaction_style="Pushes back on abstract plans and asks for visible proof.",
         skills=["UX writing", "onboarding", "screenshots", "interface critique"],
         tools=["chat", "screenshots", "filesystem"],
     ),
@@ -52,6 +61,9 @@ DEFAULT_ACTORS: list[Actor] = [
         role="Builder",
         mission="Translates the selected job into pragmatic code and file changes using the existing repo style.",
         phase="build",
+        history="Has cleaned up too many clever rewrites and prefers small repo-native patches.",
+        stance="Build the selected experiment; do not wait for perfect requirements.",
+        reaction_style="Turns the previous objection into a concrete implementation move.",
         skills=["implementation", "integration", "tests", "tooling"],
         tools=["Cursor", "Codex", "filesystem"],
     ),
@@ -61,6 +73,9 @@ DEFAULT_ACTORS: list[Actor] = [
         role="Ship and Verify",
         mission="Makes sure the work runs, can be tested, and has a clean handoff path.",
         phase="ship",
+        history="Has seen machines choke on leaked loops and unbounded test runs.",
+        stance="Every round must wind down cleanly after commit, verification, and handoff.",
+        reaction_style="Answers Q with the proof needed before the next interval.",
         skills=["runtime", "verification", "CI", "deployment", "release notes"],
         tools=["shell", "pytest", "browser", "logs"],
     ),
@@ -70,6 +85,9 @@ DEFAULT_ACTORS: list[Actor] = [
         role="Impact and Money",
         mission="Challenges the team with: what benefit does this create, who adopts it, and how could it make money?",
         phase="money",
+        history="Has buried charming features that did not change adoption, trust, or willingness to pay.",
+        stance="Tokens are real resources; spend them only on work that can become value.",
+        reaction_style="Interrupts vague enthusiasm with the adoption or revenue test.",
         skills=["monetization", "distribution", "open-source strategy", "ROI", "demo power"],
         tools=["positioning", "roadmap", "chat"],
     ),
@@ -105,6 +123,9 @@ def load_actors(project_root: str | Path | None = None) -> list[dict[str, Any]]:
                     **base,
                     "skills": _merge_unique(base["skills"], existing.get("skills")),
                     "tools": _merge_unique(base["tools"], existing.get("tools")),
+                    "history": existing.get("history", base["history"]),
+                    "stance": existing.get("stance", base["stance"]),
+                    "reaction_style": existing.get("reaction_style", base["reaction_style"]),
                     "active": existing.get("active", base["active"]),
                     "id": base["id"],
                 }
@@ -179,6 +200,9 @@ def _normalize_actor(actor: dict[str, Any]) -> dict[str, Any]:
         "role": str(actor.get("role") or "Agent").strip(),
         "mission": str(actor.get("mission") or "").strip(),
         "phase": str(actor.get("phase") or "build").strip(),
+        "history": str(actor.get("history") or "").strip(),
+        "stance": str(actor.get("stance") or "").strip(),
+        "reaction_style": str(actor.get("reaction_style") or "").strip(),
         "skills": _string_list(actor.get("skills")),
         "tools": _string_list(actor.get("tools")),
         "active": bool(actor.get("active", True)),

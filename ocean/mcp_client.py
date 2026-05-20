@@ -11,6 +11,8 @@ from pathlib import Path
 from queue import Queue, Empty
 from typing import Any, Optional
 
+from .processes import start_process_group, terminate_process_group
+
 
 def _default_cmd() -> list[str]:
     cmd = os.getenv("OCEAN_MCP_CMD") or "codex mcp"
@@ -42,7 +44,7 @@ class StdioJsonRpcClient:
         self._protocol: Optional[str] = None
 
     def start(self, env: Optional[dict[str, str]] = None) -> None:
-        self.proc = subprocess.Popen(
+        self.proc = start_process_group(
             self.cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -92,11 +94,8 @@ class StdioJsonRpcClient:
         t_err.start()
 
     def stop(self) -> None:
-        if self.proc and self.proc.poll() is None:
-            try:
-                self.proc.terminate()
-            except Exception:
-                pass
+        if self.proc:
+            terminate_process_group(self.proc, terminate_timeout=3.0, kill_timeout=2.0)
         self.proc = None
 
     def _log_io(self, direction: str, payload: bytes) -> None:

@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .processes import terminate_pid_group
+
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
@@ -176,14 +178,7 @@ def run_under_pty(
             os.close(master_fd)
         except OSError:
             pass
-        try:
-            os.kill(pid, signal.SIGTERM)
-            _pid, st = os.waitpid(pid, 0)
-            exit_code = os.WEXITSTATUS(st) if os.WIFEXITED(st) else None
-        except ChildProcessError:
-            pass
-        except ProcessLookupError:
-            pass
+        exit_code = terminate_pid_group(pid, terminate_timeout=3.0, kill_timeout=2.0)
 
     text = raw.decode("utf-8", errors="replace")
     return PtyResult(output=text, exit_code=exit_code, timed_out=t_out)
@@ -242,14 +237,7 @@ def run_under_pty_scripted(
         except OSError:
             pass
         if terminate_child:
-            try:
-                os.kill(pid, signal.SIGTERM)
-                _pid, st = os.waitpid(pid, 0)
-                exit_code = os.WEXITSTATUS(st) if os.WIFEXITED(st) else None
-            except ChildProcessError:
-                pass
-            except ProcessLookupError:
-                pass
+            exit_code = terminate_pid_group(pid, terminate_timeout=3.0, kill_timeout=2.0)
         else:
             try:
                 _pid, st = os.waitpid(pid, 0)
@@ -390,14 +378,7 @@ def run_under_pty_scenario(
         except OSError:
             pass
         if terminate_child:
-            try:
-                os.kill(pid, signal.SIGTERM)
-                _pid, st = os.waitpid(pid, 0)
-                exit_code = os.WEXITSTATUS(st) if os.WIFEXITED(st) else None
-            except ChildProcessError:
-                pass
-            except ProcessLookupError:
-                pass
+            exit_code = terminate_pid_group(pid, terminate_timeout=3.0, kill_timeout=2.0)
         else:
             try:
                 _pid, st = os.waitpid(pid, 0)

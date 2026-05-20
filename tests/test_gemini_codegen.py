@@ -127,6 +127,7 @@ def test_chat_advisor_auto_uses_gemini_backend(monkeypatch: pytest.MonkeyPatch, 
     assert result.source == "gemini_api"
     assert result.text == "agent says hi"
     assert calls and "models/gemini-2.0-flash:generateContent" in calls[0][0]
+    assert (calls[0][1].get("generationConfig") or {}).get("responseMimeType") == "application/json"
 
 
 def test_chat_advisor_auto_uses_openai_backend(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -166,6 +167,7 @@ def test_chat_advisor_auto_uses_openai_backend(monkeypatch: pytest.MonkeyPatch, 
     assert result.source == "openai_api"
     assert result.text == "agent says hi"
     assert calls and calls[0]["model"] == "gpt-4o-mini"
+    assert calls[0]["response_format"] == {"type": "json_object"}
 
 
 def test_codex_chat_advisor_uses_global_approval_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

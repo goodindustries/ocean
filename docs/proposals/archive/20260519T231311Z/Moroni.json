@@ -1,0 +1,11 @@
+{
+  "persona": "Moroni",
+  "title": "Clarify acceptance criteria for current phase",
+  "rationale": "Phase goals are vague; agents can't know when they're done.",
+  "user_value": "Work stops when the user's need is met, not when the agent runs out of ideas.",
+  "effort": "XS",
+  "scope": "ROADMAP.md, TASKS.md",
+  "acceptance": "Current phase has 3\u20135 concrete, testable acceptance criteria",
+  "risks": "Criteria may be too narrow or too broad",
+  "why_now": "Prevents aimless iteration in the next round."
+}

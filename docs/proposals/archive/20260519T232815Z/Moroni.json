@@ -1,0 +1,11 @@
+{
+  "persona": "Moroni",
+  "title": "Reassess roadmap against shipped work",
+  "rationale": "8 files built \u2014 check what's done vs planned.",
+  "user_value": "Team focuses on next highest-value milestone instead of drifting.",
+  "effort": "XS",
+  "scope": "ROADMAP.md, DECISIONS.md",
+  "acceptance": "ROADMAP.md reflects current phase status; next milestone is explicit",
+  "risks": "May surface scope creep or missed acceptance criteria",
+  "why_now": "Shipped work has accumulated without a roadmap review."
+}

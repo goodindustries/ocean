@@ -1,0 +1,11 @@
+{
+  "persona": "Q",
+  "title": "Write tests for workspace output",
+  "rationale": "Files built with no test coverage: __cursor_handoff__, hello_world.py, print_datetime.py, styles.css.",
+  "user_value": "Users trust the software because failures surface before they hit production.",
+  "effort": "S",
+  "scope": "tests/ or workspace/tests/",
+  "acceptance": "pytest -q exits 0; happy path and at least one edge case covered per module",
+  "risks": "Tests may couple to implementation details",
+  "why_now": "Every unverified build accumulates hidden risk."
+}

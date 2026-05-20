@@ -1,0 +1,11 @@
+{
+  "persona": "Edna",
+  "title": "Visual consistency pass \u2014 apply design tokens",
+  "rationale": "Workspace has files but no design system; visual debt accumulating.",
+  "user_value": "Product looks intentional; users trust it more quickly.",
+  "effort": "XS",
+  "scope": "workspace/ CSS/style files",
+  "acceptance": "Spacing, colour, and type use a shared token set; no magic numbers",
+  "risks": "Minimal \u2014 purely additive",
+  "why_now": "Cheapest to do before the UI spreads further."
+}

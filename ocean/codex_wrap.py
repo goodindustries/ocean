@@ -21,6 +21,7 @@ import re
 import subprocess
 
 from .personas import AGENT_EMOJI
+from .processes import start_process_group, terminate_process_group
 
 ROOT = Path.cwd()
 LOGS = ROOT / "logs"
@@ -240,8 +241,8 @@ def run(argv: List[str] | None = None) -> int:
         sys.stdout.write("[Ocean] Feed requires a real terminal (TTY). Run in Terminal/iTerm, or use --no-ui.\n")
         return 2
 
-    # Spawn codex chat as a subprocess with pipes for feed integration
-    proc = subprocess.Popen(
+    # Spawn codex chat in its own process group so child tools are cleaned up too.
+    proc = start_process_group(
         [codex, "chat", *argv],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -257,8 +258,7 @@ def run(argv: List[str] | None = None) -> int:
         console.print("🌊 Ocean Feed")
         _append("Ocean", "Init: loading personas & context…")
         _append("Ocean", "Init: starting Codex chat…")
-        _append("Ocean", "Init: queuing build (autostart)…")
-        _append("Ocean", "Init: queuing repo-scout…")
+        _append("Ocean", "Init: queuing interval build worker…")
     # Build minimal full-screen UI: scrollable feed + pinned input
     output = TextArea(style="class:output", text="🌊 Ocean Feed\n", read_only=True, scrollbar=True, wrap_lines=True)
     input_field = TextArea(height=1, prompt="You> ", multiline=False)
@@ -313,8 +313,7 @@ def run(argv: List[str] | None = None) -> int:
         # Verbose startup (single-line, under 50 chars)
         _append("Ocean", "Init: loading personas & context…")
         _append("Ocean", "Init: starting Codex chat…")
-        _append("Ocean", "Init: queuing build (autostart)…")
-        _append("Ocean", "Init: queuing repo-scout…")
+        _append("Ocean", "Init: queuing interval build worker…")
 
     def reader_loop():
         if not proc.stdout:
@@ -386,11 +385,56 @@ def run(argv: List[str] | None = None) -> int:
     t_evt = threading.Thread(target=events_loop, daemon=True)
     t_evt.start()
 
-    # Autostart continuous orchestration and repo-scout to begin chatter immediately (fire-and-forget)
+    # Autostart bounded orchestration workers. The wrapper stays alive; each worker exits
+    # after one round, then the next worker starts on the configured interval.
+    background_procs: list[subprocess.Popen] = []
+    background_lock = threading.Lock()
+
+    def _track(proc_to_track: subprocess.Popen) -> None:
+        with background_lock:
+            background_procs.append(proc_to_track)
+
+    def _untrack(proc_to_track: subprocess.Popen) -> None:
+        with background_lock:
+            try:
+                background_procs.remove(proc_to_track)
+            except ValueError:
+                pass
+
+    def _wait_interruptibly(proc_to_wait: subprocess.Popen) -> None:
+        while not stop.is_set() and proc_to_wait.poll() is None:
+            time.sleep(0.25)
+
+    def interval_worker_loop() -> None:
+        while not stop.is_set():
+            try:
+                from .core.autonomy import get_interval_seconds
+
+                worker = start_process_group(
+                    [sys.executable, "-m", "ocean.cli", "loop", "--max-rounds", "1"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                _track(worker)
+                _append("Ocean", "Build worker started for one round.")
+                _wait_interruptibly(worker)
+                if worker.poll() is None:
+                    terminate_process_group(worker, terminate_timeout=3.0, kill_timeout=2.0)
+                _untrack(worker)
+                if stop.is_set():
+                    break
+                interval_s = max(1, int(get_interval_seconds(ROOT)))
+                _append("Ocean", f"Build worker exited. Next round in {interval_s}s.")
+                stop.wait(interval_s)
+            except Exception as exc:
+                if stop.is_set():
+                    break
+                _append("Ocean", f"Build worker failed to start: {exc}")
+                stop.wait(10)
+
+    t_worker = threading.Thread(target=interval_worker_loop, daemon=True)
     try:
-        # Continuous loop: never exits; emits events for the REPL
-        subprocess.Popen([sys.executable, "-m", "ocean.cli", "loop"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.Popen([sys.executable, "-m", "ocean.cli", "scout"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        t_worker.start()
     except Exception:
         pass
     try:
@@ -403,16 +447,14 @@ def run(argv: List[str] | None = None) -> int:
         try:
             t_out.join(timeout=1.0)
             t_evt.join(timeout=1.0)
+            t_worker.join(timeout=3.0)
         except Exception:
             pass
-        try:
-            proc.terminate()
-        except Exception:
-            pass
-        try:
-            proc.wait(timeout=2)
-        except Exception:
-            pass
+        with background_lock:
+            live_background = list(background_procs)
+        for bg_proc in reversed(live_background):
+            terminate_process_group(bg_proc, terminate_timeout=3.0, kill_timeout=2.0)
+        terminate_process_group(proc, terminate_timeout=3.0, kill_timeout=2.0)
     return 0
 
 

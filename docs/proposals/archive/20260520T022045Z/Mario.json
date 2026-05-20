@@ -1,0 +1,11 @@
+{
+  "persona": "Mario",
+  "title": "Add health check endpoint and rollback stub",
+  "rationale": "Deploy exists but has no liveness signal; rollback is manual.",
+  "user_value": "Operators can detect failures in seconds instead of minutes.",
+  "effort": "XS",
+  "scope": "Backend entrypoint + deploy config",
+  "acceptance": "/health returns 200 with version; rollback script runs without error",
+  "risks": "Health check may mask deeper issues if too shallow",
+  "why_now": "On-call burden is proportional to mean time to detect."
+}

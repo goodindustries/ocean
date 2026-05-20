@@ -86,6 +86,51 @@ def test_chat_repl_improve_existing_repo(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PTY harness targets POSIX")
+def test_bare_ocean_chat_gets_first_turn_before_background_loop(tmp_path: Path) -> None:
+    """Bare ``ocean`` must be conversational before the interval worker speaks.
+
+    This covers the real default path: no ``--no-loop`` and no shortcut command.
+    The loop is allowed to exist, but it should wait for the next interval instead
+    of dumping proposal output before the user gets a useful reply.
+    """
+    repo = tmp_path / "calc-project"
+    shutil.copytree(SAMPLE_REPO_FIXTURE, repo)
+
+    py = sys.executable
+    r = pty_harness.run_under_pty_scripted(
+        [py, "-m", "ocean"],
+        steps=[
+            (r"what are we building today", "hi there"),
+            (r"No reasoning CLI is configured", "exit"),
+        ],
+        cwd=repo,
+        env={
+            **os.environ,
+            "OCEAN_TEST": "1",
+            "OCEAN_TEST_AUTONOMY": "1",
+            "OCEAN_ALLOW_QUESTIONS": "0",
+            "OCEAN_DISABLE_WORKSPACE": "1",
+            "OCEAN_CHAT_ADVISOR_AUTO": "0",
+            "OCEAN_SKIP_BACKEND_PROMPT": "1",
+            "OCEAN_SKIP_MODEL_PROMPT": "1",
+            "OCEAN_SKIP_REPO_PROMPT": "1",
+            "OCEAN_TOKEN_BUDGET_PER_HOUR": "1",
+            "TERM": "dumb",
+            "COLUMNS": "120",
+            "LINES": "40",
+        },
+        total_timeout_s=30.0,
+    )
+    plain = pty_harness.strip_ansi(r.output)
+    assert "hi there" in plain, pty_harness.tail_plain(r.output)
+    assert "No reasoning CLI is configured" in plain, pty_harness.tail_plain(r.output)
+    assert "next build round" not in plain, pty_harness.tail_plain(r.output)
+    assert "autonomous loop starting" not in plain, pty_harness.tail_plain(r.output)
+    assert "round 1" not in plain.lower(), pty_harness.tail_plain(r.output)
+    assert not r.timed_out, pty_harness.tail_plain(r.output)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="PTY harness targets POSIX")
 def test_ocean_loop_one_round(tmp_path: Path) -> None:
     """ocean loop --max-rounds 1 runs one autonomous round and exits cleanly.
 

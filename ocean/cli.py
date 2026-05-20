@@ -78,7 +78,7 @@ if os.getenv("OCEAN_FEED_ONLY", "1") not in ("0", "false", "False"):
     except Exception:
         pass
 
-app = typer.Typer(add_completion=False, no_args_is_help=False, help="OCEAN CLI orchestrator — one loop, one experience")
+app = typer.Typer(add_completion=False, no_args_is_help=False, help="OCEAN CLI orchestrator — chat-first autonomous software team")
 version_app = typer.Typer(help="Versioning utilities")
 app.add_typer(version_app, name="version")
 
@@ -781,10 +781,10 @@ def main(
 
 
 # ---------------------------------------------------------------------------
-# loop — the one experience (default when invoked bare via entrypoint)
+# loop — autonomous worker mode
 # ---------------------------------------------------------------------------
 
-@app.command(name="loop", help="Autonomous improvement loop (default when running `ocean` bare)")
+@app.command(name="loop", help="Autonomous improvement loop worker")
 def loop_cmd(
     interval: Optional[int] = typer.Option(None, "--interval", help="Seconds between rounds"),
     max_rounds: Optional[int] = typer.Option(None, "--max-rounds", help="Stop after N rounds"),
@@ -852,6 +852,21 @@ def chat(
     if full:
         feed("🌊 Ocean: Crew assembled (legacy --full mode; use `ocean` for the modern loop).")
     from .core.default_session import run_default_session
+    if not full and prd is None:
+        from .backends import apply_backend_env_from_prefs
+        from .core.default_session import run_default_repl
+
+        apply_backend_env_from_prefs(ROOT)
+        run_default_repl(
+            ROOT,
+            feed_fn=feed,
+            no_loop=no_loop,
+            allow_in_test=True,
+            loop_in_background=not repl,
+            use_advisor=True,
+        )
+        feed("🌊 Ocean: Session complete.")
+        return
     run_default_session(cwd=ROOT, prd=prd, no_loop=no_loop, repl=repl, log=log)
 
 
@@ -865,21 +880,16 @@ def chat_repl():
     _hydrate_tokens()
     _load_local_env_files(ROOT)
     apply_backend_env_from_prefs(ROOT)
-    from . import product_chat as _pc
-    feed("🌊 Ocean: REPL ready — type freely, 'exit' to quit.")
-    while True:
-        try:
-            line = input("ocean> ").strip()
-        except (EOFError, KeyboardInterrupt):
-            break
-        if not line:
-            continue
-        if line.lower() in ("exit", "quit", "q"):
-            break
-        out = _pc.product_chat(ROOT, line, use_advisor=True)
-        reply = (out or {}).get("response") or (out or {}).get("mcp_instruction") or ""
-        if reply.strip():
-            feed(f"🌊 Ocean: {reply.strip()}")
+    from .core.default_session import run_default_repl
+
+    run_default_repl(
+        ROOT,
+        feed_fn=feed,
+        no_loop=True,
+        allow_in_test=True,
+        loop_in_background=False,
+        use_advisor=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1300,7 +1310,7 @@ def classify_codex_exec_failure(combined_text: str) -> Optional[str]:
 
 def entrypoint() -> None:
     if len(sys.argv) == 1:
-        sys.argv.append("loop")
+        sys.argv.append("chat")
     app()
 
 

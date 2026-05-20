@@ -181,8 +181,12 @@ def run_default_repl(
     feed_fn: Callable[[str], None],
     no_loop: bool = False,
     allow_in_test: bool = False,
+    loop_in_background: bool = False,
+    use_advisor: bool = False,
 ) -> None:
     """Interactive REPL; ``start`` / end of session may enter autonomous loop."""
+    import threading
+
     if _test_mode_non_interactive() and not allow_in_test:
         feed_fn("🌊 Ocean: Test mode — skipping REPL (non-interactive).")
         return
@@ -192,12 +196,37 @@ def run_default_repl(
     c.DOCS = cwd / "docs"
     c.LOGS = cwd / "logs"
     c.ensure_repo_structure()
+    _write_minimal_project_json(cwd, feed_fn, label="Chat-first Ocean project")
 
-    feed_fn("🌊 Ocean: Chat ready — describe goals in plain language, or use commands below.")
-    feed_fn(
-        "🌊 Ocean: Commands: prd: <text> | crew | plan | round | build | "
-        "schedule 10m | status | start | pause | help | exit"
-    )
+    worker_stop = threading.Event()
+    worker_thread: threading.Thread | None = None
+
+    def _background_interval_worker() -> None:
+        while not worker_stop.is_set():
+            interval_s = max(1, get_interval_seconds(cwd))
+            if no_loop or is_paused(cwd):
+                worker_stop.wait(interval_s)
+                continue
+            if worker_stop.wait(interval_s):
+                break
+            if os.getenv("OCEAN_TEST") == "1" and os.getenv("OCEAN_TEST_AUTONOMY") != "1":
+                return
+            run_autonomous_loop(cwd, feed_fn=feed_fn, max_rounds=1)
+            if worker_stop.is_set():
+                break
+
+    if loop_in_background:
+        feed_fn("🌊 Ocean: Hello — what are we building today?")
+        feed_fn("🌊 Ocean: The crew will keep building at intervals. Jump in whenever you want.")
+        if not no_loop:
+            worker_thread = threading.Thread(target=_background_interval_worker, daemon=True)
+            worker_thread.start()
+    else:
+        feed_fn("🌊 Ocean: Chat ready — describe goals in plain language, or use commands below.")
+        feed_fn(
+            "🌊 Ocean: Commands: prd: <text> | crew | plan | round | build | "
+            "schedule 10m | status | start | pause | help | exit"
+        )
 
     while True:
         try:
@@ -247,12 +276,21 @@ def run_default_repl(
             if no_loop:
                 feed_fn("🌊 Ocean: Loop disabled for this session (`--no-loop`).")
                 continue
+            if loop_in_background:
+                set_paused(False, cwd)
+                feed_fn("🌊 Ocean: Background build loop is running.")
+                continue
             run_autonomous_loop(cwd, feed_fn=feed_fn, max_rounds=None)
             continue
         if _handle_repl_line(c, line, cwd, feed_fn):
             continue
-        _handle_free_text_chat(c, line, cwd, feed_fn)
+        _handle_free_text_chat(c, line, cwd, feed_fn, use_advisor=use_advisor)
 
+    if loop_in_background:
+        worker_stop.set()
+        if worker_thread is not None:
+            worker_thread.join(timeout=3.0)
+        return
     if no_loop or is_paused(cwd):
         return
     if os.getenv("OCEAN_TEST") == "1" and os.getenv("OCEAN_TEST_AUTONOMY") != "1":
@@ -323,14 +361,21 @@ def _repl_build(c: Any, cwd: Path, feed_fn: Callable[[str], None]) -> bool:
     return True
 
 
-def _handle_free_text_chat(c: Any, line: str, cwd: Path, feed_fn: Callable[[str], None]) -> None:
+def _handle_free_text_chat(
+    c: Any,
+    line: str,
+    cwd: Path,
+    feed_fn: Callable[[str], None],
+    *,
+    use_advisor: bool = False,
+) -> None:
     from ..runtime.inbox import ingest
 
     ingest(line, cwd=cwd)
     try:
         from ..product_chat import product_chat
 
-        out = product_chat(cwd, line, use_advisor=False)
+        out = product_chat(cwd, line, use_advisor=use_advisor)
         reply = (out or {}).get("response") or (out or {}).get("mcp_instruction") or ""
         if reply.strip():
             feed_fn(f"🌊 Ocean: {reply.strip()}")
@@ -551,6 +596,11 @@ def run_default_session(
 
     if no_loop:
         feed("🌊 Ocean: Loop disabled (`--no-loop`). Session complete.")
+        feed(f"📝 Session log: {log}")
+        return
+
+    if os.getenv("OCEAN_DISABLE_CODEX") in ("1", "true", "True"):
+        feed("🌊 Ocean: Loop disabled (OCEAN_DISABLE_CODEX=1). Session complete.")
         feed(f"📝 Session log: {log}")
         return
 

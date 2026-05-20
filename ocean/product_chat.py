@@ -10,6 +10,7 @@ from typing import Any
 from .actors import load_actors
 from .advisor import ask_chat_advisor
 from .product_loop import DOCTRINE_FILES, collect_build_context, read_doctrine_summary, record_feedback, turn
+from .semantic_memory import recall, remember, remember_team_messages
 
 
 def product_chat(
@@ -43,10 +44,22 @@ def product_chat(
         "doctrine_summary": read_doctrine_summary(root),
         "build_context": collect_build_context(root),
         "recent_chat": recent_chat(root),
+        "semantic_memories": recall(root, actor_id=None, query=message, limit=8),
     }
+    if message.strip():
+        remember(root, actor_id="user", actor_name="Human", text=message, source="user_message")
     prompt = build_product_chat_prompt(payload)
     advisor = ask_chat_advisor(prompt, cwd=root) if use_advisor else None
-    response = _fallback_response(payload) if advisor is None else advisor.text
+    artifacts = build_artifacts(payload)
+    response, team_messages = parse_llm_chat(
+        advisor.data if advisor else None,
+        actors=payload["actors"],
+        artifacts=artifacts,
+    )
+    if advisor is not None and not response:
+        response = advisor.text.strip()
+    if advisor is None:
+        response = _fallback_response(payload)
     if file_updates:
         updated = ", ".join(update["path"] for update in file_updates)
         response = f"Updated {updated}.\n\n{response}"
@@ -68,7 +81,8 @@ def product_chat(
         except Exception:
             job_plan = None
 
-    team_messages = build_team_messages(payload, response=response, job_plan=job_plan)
+    if team_messages:
+        remember_team_messages(root, team_messages, user_message=message)
 
     entry = {
         "ts": datetime.now().isoformat(timespec="seconds"),
@@ -101,78 +115,80 @@ def build_product_chat_prompt(payload: dict[str, Any]) -> str:
     return (
         "You are Ocean's product conversation advisor for an agentic coding workflow.\n\n"
         "The user is testing work in motion. Help them reason about product value, screenshots, behavior, "
-        "feedback, and the next smallest useful change. Do not act like a terminal. Use plain assistant language.\n\n"
+        "feedback, and the next smallest useful change. Do not act like a terminal. Use plain assistant language. "
+        "Never ask a blocking question unless there is literally no safe next move; keep the build loop moving.\n\n"
+        "Ocean is a real team chat, not five isolated status labels. Treat each actor as having a brain, history, "
+        "strong opinions, and a reaction to what the others just said. Do not wait on the human for routine decisions; "
+        "use the human for taste, absurd ideas, and resource commitment.\n\n"
+        "Return ONLY valid JSON with this shape:\n"
+        "{\n"
+        '  "response": "short direct answer to the user",\n'
+        '  "team_messages": [\n'
+        '    {"actor_id": "captain", "body": "Captain reacts to the user and the room"},\n'
+        '    {"actor_id": "scrooge", "body": "Scrooge reacts to Captain and tests value/resource spend"},\n'
+        '    {"actor_id": "edna", "body": "Edna reacts to value through taste/screenshots"},\n'
+        '    {"actor_id": "q", "body": "Q reacts to Edna with the build move"},\n'
+        '    {"actor_id": "mario", "body": "Mario reacts to Q with verification and wind-down"}\n'
+        "  ]\n"
+        "}\n\n"
+        "Every team message must be generated from the actor's role, history, stance, semantic memories, and the prior message. "
+        "Do not use placeholders. Do not say an actor is waiting for the human.\n\n"
         "If screenshots are present, use the file paths and the user's notes. If your runtime cannot inspect images, "
-        "say what you can infer from the notes and ask for the missing visual detail.\n\n"
-        "When useful, return:\n"
-        "- a direct answer to the user's question\n"
-        "- what this implies for product doctrine\n"
-        "- the next test the user should run\n"
-        "- the next highest-value task for the coding agent\n\n"
+        "say what you can infer from the notes, name the uncertainty, and propose the next visible proof without waiting.\n\n"
         "Context JSON:\n"
         + json.dumps(payload, indent=2, sort_keys=True)
     )
 
 
-def build_team_messages(
-    payload: dict[str, Any],
-    *,
-    response: str,
-    job_plan: dict[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    actors = {actor["id"]: actor for actor in payload.get("actors") or []}
-    screenshots = payload.get("screenshots") or []
-    updates = payload.get("file_updates") or []
-    referenced = payload.get("referenced_files") or []
-    jobs = (job_plan or {}).get("jobs") or []
-    first_job = jobs[0] if jobs else None
-
-    def actor_message(actor_id: str, body: str, *, artifacts: list[dict[str, str]] | None = None) -> dict[str, Any]:
-        actor = actors.get(actor_id, {"id": actor_id, "name": actor_id.title(), "role": "Agent", "phase": "build"})
-        return {
-            "actor_id": actor["id"],
-            "actor_name": actor["name"],
-            "role": actor["role"],
-            "phase": actor.get("phase") or "build",
-            "body": body,
-            "artifacts": artifacts or [],
-        }
-
+def build_artifacts(payload: dict[str, Any]) -> list[dict[str, str]]:
     artifacts: list[dict[str, str]] = []
-    for shot in screenshots:
+    for shot in payload.get("screenshots") or []:
         artifacts.append({"kind": "screenshot", "label": shot.get("name") or "Screenshot", "path": shot.get("path") or ""})
-    for update in updates:
+    for update in payload.get("file_updates") or []:
         artifacts.append({"kind": "file", "label": update["path"], "path": update["path"]})
-    for ref in referenced[:3]:
+    for ref in (payload.get("referenced_files") or [])[:3]:
         artifacts.append({"kind": "file", "label": ref["path"], "path": ref["path"]})
+    return artifacts
 
-    captain_body = (
-        f"I am turning this into one handoff: {first_job['title']}."
-        if first_job
-        else "I captured the product signal. If nobody redirects us, the next move is to pick the smallest useful build step and hand it to the coding tool."
-    )
-    scrooge_body = "Benefit check: this should reduce setup friction, increase trust, or make the demo easier to sell. Anything else waits."
-    edna_body = (
-        f"I have {len(screenshots)} screenshot artifact(s) to judge the experience from."
-        if screenshots
-        else "I am watching for plain-language setup, visible progress, and a first run that feels obvious without a manual."
-    )
-    q_body = (
-        f"I can give Cursor this discrete job now: {first_job['cursor_prompt']}"
-        if first_job
-        else "I am waiting for a scoped job, then I will keep the implementation small and repo-native."
-    )
-    mario_body = (
-        "Ship check: after the job lands, I want a local run, a screenshot or demo link, and the exact command that proves it works."
-    )
 
-    return [
-        actor_message("captain", captain_body, artifacts=artifacts),
-        actor_message("scrooge", scrooge_body),
-        actor_message("edna", edna_body),
-        actor_message("q", q_body),
-        actor_message("mario", mario_body),
-    ]
+def parse_llm_chat(
+    data: dict[str, Any] | None,
+    *,
+    actors: list[dict[str, Any]],
+    artifacts: list[dict[str, str]],
+) -> tuple[str, list[dict[str, Any]]]:
+    if not isinstance(data, dict):
+        return "", []
+    actor_lookup = {actor["id"]: actor for actor in actors}
+    response = str(data.get("response") or "").strip()
+    raw_messages = data.get("team_messages")
+    if not isinstance(raw_messages, list):
+        return response, []
+
+    parsed: list[dict[str, Any]] = []
+    for raw in raw_messages:
+        if not isinstance(raw, dict):
+            continue
+        actor_id = str(raw.get("actor_id") or "").strip().lower()
+        body = str(raw.get("body") or "").strip()
+        if not actor_id or not body:
+            continue
+        actor = actor_lookup.get(actor_id, {"id": actor_id, "name": actor_id.title(), "role": "Agent", "phase": "build"})
+        parsed.append(
+            {
+                "actor_id": actor["id"],
+                "actor_name": actor["name"],
+                "role": actor["role"],
+                "phase": actor.get("phase") or "build",
+                "history": actor.get("history") or "",
+                "stance": actor.get("stance") or "",
+                "reaction_style": actor.get("reaction_style") or "",
+                "memory": str(raw.get("memory") or "").strip(),
+                "body": body,
+                "artifacts": artifacts if not parsed else [],
+            }
+        )
+    return response, parsed
 
 
 def save_screenshots(root: Path, screenshots: list[dict[str, str]]) -> list[dict[str, str]]:

@@ -167,6 +167,7 @@ def _run_openai_chat_advisor(prompt: str, *, cwd: Path, timeout: int) -> Advisor
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.3,
+        "response_format": {"type": "json_object"},
     }
     resp = httpx.post(
         "https://api.openai.com/v1/chat/completions",
@@ -197,7 +198,7 @@ def _run_gemini_chat_advisor(prompt: str, *, cwd: Path, timeout: int) -> Advisor
             ]
         },
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.3},
+        "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json"},
     }
     resp = httpx.post(
         url,

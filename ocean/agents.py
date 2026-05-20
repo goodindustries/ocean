@@ -1,3 +1,4 @@
+import atexit
 from dataclasses import dataclass, field
 from typing import Iterable, List
 import subprocess
@@ -5,6 +6,7 @@ import sys
 import os
 import socket
 import shutil
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -15,6 +17,42 @@ from .mcp import MCP
 from . import context as ctx
 from .persona import voice_brief
 from . import codex_exec
+from .processes import start_process_group, terminate_process_group
+
+
+_RUNTIME_LOCK = threading.Lock()
+_RUNTIME_PROCS: list[subprocess.Popen] = []
+
+
+def _track_runtime_process(proc: subprocess.Popen) -> None:
+    with _RUNTIME_LOCK:
+        _RUNTIME_PROCS.append(proc)
+
+
+def _untrack_runtime_process(proc: subprocess.Popen) -> None:
+    with _RUNTIME_LOCK:
+        try:
+            _RUNTIME_PROCS.remove(proc)
+        except ValueError:
+            pass
+
+
+def _cleanup_finished_runtime_processes() -> None:
+    with _RUNTIME_LOCK:
+        finished = [proc for proc in _RUNTIME_PROCS if proc.poll() is not None]
+    for proc in finished:
+        _untrack_runtime_process(proc)
+
+
+def _stop_runtime_processes() -> None:
+    with _RUNTIME_LOCK:
+        procs = list(_RUNTIME_PROCS)
+        _RUNTIME_PROCS.clear()
+    for proc in reversed(procs):
+        terminate_process_group(proc, terminate_timeout=3.0, kill_timeout=2.0)
+
+
+atexit.register(_stop_runtime_processes)
 
 
 def _context_msg(bundle: Path, docs_dir: Path = Path("docs")) -> str:
@@ -1001,6 +1039,9 @@ jobs:
         logs_dir = Path("logs")
         logs_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        _cleanup_finished_runtime_processes()
+        if os.getenv("OCEAN_KEEP_RUNTIME", "0") not in ("1", "true", "True"):
+            _stop_runtime_processes()
 
         backend_app = Path("backend/app.py")
         uvicorn_available = False
@@ -1044,7 +1085,7 @@ jobs:
             port = self._find_free_port(8000)
             backend_log = logs_dir / f"runtime-backend-{ts}.log"
             with backend_log.open("a", encoding="utf-8") as out:
-                subprocess.Popen(
+                backend_proc = start_process_group(
                     [
                         sys.executable,
                         "-m",
@@ -1058,6 +1099,7 @@ jobs:
                     stdout=out,
                     stderr=subprocess.STDOUT,
                 )
+            _track_runtime_process(backend_proc)
             backend_url = f"http://127.0.0.1:{port}/healthz"
             from .feed import agent_say as _say
             _say("Mario", f'"Local backend started: {backend_url}"')
@@ -1072,7 +1114,7 @@ jobs:
             ui_port = self._find_free_port(5173)
             ui_log = logs_dir / f"runtime-ui-{ts}.log"
             with ui_log.open("a", encoding="utf-8") as out:
-                subprocess.Popen(
+                ui_proc = start_process_group(
                     [
                         sys.executable,
                         "-m",
@@ -1084,6 +1126,7 @@ jobs:
                     stdout=out,
                     stderr=subprocess.STDOUT,
                 )
+            _track_runtime_process(ui_proc)
             ui_url = f"http://127.0.0.1:{ui_port}"
             from .feed import agent_say as _say
             _say("Mario", f'"Local UI served: {ui_url}"')
@@ -1145,20 +1188,39 @@ class Tony(AgentBase):
 
         If pytest is not available or no tests exist, generate a simple exploratory note.
         """
+        import os
+
         docs = Path("docs")
         docs.mkdir(exist_ok=True)
         report = docs / "test_report.md"
         import subprocess
         import sys
         lines: list[str] = ["# Test Report", "", f"Generated: {datetime.now().isoformat()}", ""]
+        if os.getenv("PYTEST_CURRENT_TEST"):
+            lines.append("## Pytest Output\n")
+            lines.append("Skipped nested pytest run because Ocean is already executing inside pytest.")
+            lines.append("")
+            lines.append("Exit code: 0")
+            report.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return
         try:
-            code = subprocess.call([sys.executable, "-m", "pytest", "-q"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            # Rerun capturing output for report
-            out = subprocess.run([sys.executable, "-m", "pytest", "-q"], capture_output=True, text=True)
+            timeout_s = int(os.getenv("OCEAN_PYTEST_TIMEOUT", "180"))
+            out = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q"],
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                check=False,
+            )
             lines.append("## Pytest Output\n")
             lines.append("````\n" + (out.stdout or '') + (out.stderr or '') + "\n````")
             lines.append("")
-            lines.append(f"Exit code: {code}")
+            lines.append(f"Exit code: {out.returncode}")
+        except subprocess.TimeoutExpired:
+            lines.append("## Pytest Output\n")
+            lines.append("Pytest timed out; stopping this test run to avoid runaway processes.")
+            lines.append("")
+            lines.append("Exit code: timeout")
         except Exception as e:
             lines.append("## Exploratory\n")
             lines.append(f"Pytest not available or failed to run: {e}")

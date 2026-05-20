@@ -2,15 +2,14 @@
 
 **Multi-agent software engineering orchestrator for the CLI.**
 
-Ocean sits between you and your coding agents (Codex CLI, Claude CLI, Cursor). It turns plain-language product direction into a running improvement loop: capture intent, rank the next valuable move, dispatch it to a coding brain, and keep the human in the loop through chat/inbox.
+Ocean sits between you and your coding agents (Codex CLI, Claude CLI, Cursor). It turns plain-language product direction into a living team chat: capture intent, let the characters reason through value, dispatch the next build to a coding brain, show proof for taste, then wind down until the next interval.
 
 ```
 reify@Reifs-MacBook-Pro my-repo % ocean
-🌊 Ocean: Autonomous improvement loop — steer via inbox / `ocean ingest` between rounds.
 🌊 Ocean: Workspace: /Users/reify/projects/my-repo
 🌊 Ocean: Codegen backend → cursor_handoff
-🌊 Ocean: autonomous loop starting
-🌊 Ocean: round 1 — gathering proposals…
+🌊 Ocean: Hello — what are we building today?
+🌊 Ocean: The crew will keep building at intervals. Jump in whenever you want.
 ```
 
 ## Install
@@ -27,17 +26,17 @@ Requires Python 3.11+. Codex CLI (`npm install -g @openai/codex`) or Claude CLI 
 Ocean is an **orchestrator** — it does not write code itself. The default path:
 
 1. **Binds** the current repo to lightweight product doctrine (`VISION.md`, `TASKS.md`, `docs/project.json`)
-2. **Listens** through chat or `ocean ingest` while the loop is running
-3. **Ranks** candidate improvements by value, effort, risk, and verification path
+2. **Chats** with a small fixed cast that has roles, history, stance, and semantic memory
+3. **Ranks** candidate improvements by value, effort, risk, verification path, and token spend
 4. **Dispatches** the selected job to your configured coding brain (Codex, Claude, Cursor handoff, or dry plan)
-5. **Records** proposals, chat history, verification notes, and the next round of work
+5. **Records** proposals, chat history, screenshots, verification notes, and the next round of work
 
-The agent does the coding. Ocean handles what should happen next, why it matters, and how the result gets checked.
+The agent does the coding. Ocean handles what should happen next, why it matters, how the result gets checked, and when the loop should stop for the round.
 
 ## Quick start
 
 ```bash
-# Default: autonomous hourly improvement loop
+# Default: chat-first team room; background loop keeps building at intervals
 ocean
 
 # Interactive REPL (onboarding + commands, then loop on exit unless --no-loop)
@@ -51,7 +50,7 @@ ocean loop --interval 300
 ```
 
 Set `OCEAN_STRICT_CODEX=1` to abort when the Codex exec probe fails; default is warn-and-continue.
-Use `ocean chat --no-loop` for setup only (no loop). Human input between rounds: `ocean ingest` or runtime inbox.
+Use `ocean chat --no-loop` for setup only (no loop). Use `ocean loop` when you specifically want the worker without the chat room.
 
 ## Token Budget
 
@@ -92,13 +91,13 @@ ocean> exit
 
 | Command | What it does |
 |---|---|
-| `ocean` | Autonomous hourly loop (default; runs until stopped) |
-| `ocean chat` | Loop-first session with setup/onboarding options |
+| `ocean` | Chat-first team room; background build loop runs at intervals |
+| `ocean chat` | Same chat-first session as bare `ocean` |
 | `ocean chat --repl` | Interactive REPL; loop after exit unless `--no-loop` |
 | `ocean chat --full` | Legacy wizard: crew → clarify → plan → execute |
 | `ocean chat --no-loop` | Setup only, no autonomous loop |
 | `ocean chat-repl` | Standalone quick REPL with `prd:` / `plan` / `build` / `crew` |
-| `ocean loop` | Autonomous loop only (interval from prefs / `--interval`) |
+| `ocean loop` | Autonomous worker only (interval from prefs / `--interval`) |
 | `ocean crew` | Show each agent's skills and voicing |
 | `ocean clarify` | Capture project intent, save `docs/project.json` |
 | `ocean doctor` | Check Codex/Claude auth and environment |
