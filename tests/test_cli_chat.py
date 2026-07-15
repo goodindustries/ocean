@@ -253,3 +253,16 @@ def test_load_local_env_files_reads_env_local(monkeypatch, tmp_path):
     cli_mod._load_local_env_files(tmp_path)
 
     assert cli_mod.os.getenv("GEMINI_API_KEY") == "test-local-key"
+
+
+def test_fallback_response_is_short_and_actionable(tmp_path):
+    """_fallback_response must guide the user, not dump internal config jargon."""
+    from ocean.product_chat import _fallback_response
+
+    msg = _fallback_response({"message": "hello", "screenshots": []})
+
+    assert "ocean doctor" in msg
+    assert "GEMINI_API_KEY" in msg or "OPENAI_API_KEY" in msg
+    assert "reasoning CLI" not in msg
+    assert "advisor prompt" not in msg
+    assert len(msg) < 300

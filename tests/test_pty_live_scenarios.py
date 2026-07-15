@@ -101,7 +101,7 @@ def test_bare_ocean_chat_gets_first_turn_before_background_loop(tmp_path: Path) 
         [py, "-m", "ocean"],
         steps=[
             (r"what are we building today", "hi there"),
-            (r"No reasoning CLI is configured", "exit"),
+            (r"No AI backend configured", "exit"),
         ],
         cwd=repo,
         env={
@@ -123,7 +123,7 @@ def test_bare_ocean_chat_gets_first_turn_before_background_loop(tmp_path: Path) 
     )
     plain = pty_harness.strip_ansi(r.output)
     assert "hi there" in plain, pty_harness.tail_plain(r.output)
-    assert "No reasoning CLI is configured" in plain, pty_harness.tail_plain(r.output)
+    assert "No AI backend configured" in plain, pty_harness.tail_plain(r.output)
     assert "next build round" not in plain, pty_harness.tail_plain(r.output)
     assert "autonomous loop starting" not in plain, pty_harness.tail_plain(r.output)
     assert "round 1" not in plain.lower(), pty_harness.tail_plain(r.output)
