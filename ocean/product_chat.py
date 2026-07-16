@@ -308,14 +308,9 @@ def append_chat(root: Path, entry: dict[str, Any]) -> None:
 
 
 def _fallback_response(payload: dict[str, Any]) -> str:
-    message = payload.get("message") or ""
-    screenshots = payload.get("screenshots") or []
     return (
-        "I captured this product conversation locally. No reasoning CLI is configured, so I prepared "
-        "an advisor prompt for Cursor or Codex to answer with its own model.\n\n"
-        f"Message: {message}\n"
-        f"Screenshots attached: {len(screenshots)}\n\n"
-        "Configure `OCEAN_CHAT_ADVISOR_CMD` or `OCEAN_CHAT_ADVISOR=codex` to have Ocean call a local reasoning engine directly."
+        "No AI backend is configured — set GEMINI_API_KEY or OPENAI_API_KEY to enable chat responses. "
+        "Run `ocean doctor` to check your setup."
     )
 
 
