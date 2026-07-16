@@ -1,4 +1,3 @@
-README.md
 pyproject.toml
 readme.md
 ocean/__init__.py
@@ -30,11 +29,13 @@ ocean/models.py
 ocean/persona.py
 ocean/personas.py
 ocean/planner.py
+ocean/processes.py
 ocean/product_chat.py
 ocean/product_loop.py
 ocean/proposal_board.py
 ocean/pty_harness.py
 ocean/requirements.py
+ocean/semantic_memory.py
 ocean/setup_flow.py
 ocean/setup_gemini.py
 ocean/token_budget.py
@@ -46,6 +47,8 @@ ocean.egg-info/requires.txt
 ocean.egg-info/top_level.txt
 ocean/core/__init__.py
 ocean/core/agents.py
+ocean/core/autonomy.py
+ocean/core/default_session.py
 ocean/core/economy.py
 ocean/core/events.py
 ocean/core/loop.py
@@ -68,16 +71,11 @@ ocean/tools/__init__.py
 ocean/tools/deploy.py
 ocean/tools/design_system.py
 ocean/tools/v0_cli.py
-ocean_Pickering/tools/build_pickering_audiobook.py
-ocean_Pickering/tools/build_pickering_inventory.py
-ocean_Pickering/tools/capture_slide_frames.py
-ocean_Pickering/tools/parse_pickering_feed.py
-ocean_Pickering/tools/transcribe_pickering_audiobook.py
 ocean_brython-snake/snake.py
 ocean_brython-snake/backend/app.py
 ocean_brython-snake/projects/a-browser-snake-game-built-with-vanilla-js-python/backend/app.py
-ocean_calc-project/calc.py
 ocean_reify/rainbow_bridge_canal.py
+tests/test_autonomy.py
 tests/test_backends.py
 tests/test_bench_runner.py
 tests/test_brain_client.py
@@ -91,8 +89,10 @@ tests/test_mcp_stdio.py
 tests/test_module_invoke.py
 tests/test_ocean_entry_smoke.py
 tests/test_onboarding.py
+tests/test_packaging_metadata.py
 tests/test_persona_paths.py
 tests/test_planner.py
+tests/test_process_cleanup.py
 tests/test_product_loop.py
 tests/test_proposal_board.py
 tests/test_pty_harness.py
@@ -103,3 +103,4 @@ tests/test_setup_flow.py
 tests/test_setup_gemini.py
 tests/test_subprocess_flows.py
 tests/test_token_budget.py
+tests/test_workspace_writer.py
